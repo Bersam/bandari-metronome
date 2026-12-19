@@ -254,12 +254,13 @@ const PRESETS = {
 };
 function gen(n) { return Array.from({length: n}, (_, i) => i === 0 ? 'B' : i % 2 ? 'D' : 'U'); }
 
-// Measured from the lesson video: hand direction per stroke, loudness, and how early/late each stroke lands
-// (off = fraction of one eighth; strokes 3 and 6 come early, stroke 6 is a palm mute that chokes the strings).
-const SHAD = {beats: 6, unit: 8, bpm: 250, pattern: ['D','U','D','D','U','X'], vel: [1, 0.95, 0.7, 0.85, 0.75, 0.7], off: [0, -0.05, -0.2, 0.05, 0, -0.25]};
+// Measured from the lesson video, counted from the player's beat 1: down, down, up, mute, down, up.
+// vel = loudness per stroke; off = how late each stroke lands, in fractions of one eighth
+// (each half-bar goes long, medium, short; the mute on 4 chokes the strings until the down on 5).
+const SHAD = {beats: 6, unit: 8, bpm: 250, pattern: ['D','D','U','X','D','U'], vel: [0.7, 0.85, 0.75, 0.7, 1, 0.95], off: [0, 0.25, 0.2, -0.05, 0.2, 0.15]};
 const SHAD_JSON = {beats: 6, unit: 8, bpm: 140, pattern: ['D','U','D','X','U','U'], vel: [1, 0.6, 0.8, 1, 0.7, 0.6]};
 const BUILTIN = {'Bandari 6/8 (Shad)': SHAD, 'Shad (your first JSON)': SHAD_JSON};
-const DEF = {bpm: 140, beats: 6, unit: 8, pattern: [...SHAD.pattern], vel: [...SHAD.vel], custom: {}, shadV: true, shadV2: true, feel: 100, off: [...SHAD.off], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false, drum: false, gLen: 8, gDiff: 'full', gInput: 'tap', gGuide: false, best: 0};
+const DEF = {bpm: 140, beats: 6, unit: 8, pattern: [...SHAD.pattern], vel: [...SHAD.vel], custom: {}, shadV: true, shadV2: true, shadV3: true, feel: 100, off: [...SHAD.off], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false, drum: false, gLen: 8, gDiff: 'full', gInput: 'tap', gGuide: false, best: 0};
 let S = {...DEF};
 const KEY = 'bandari-chord-metronome-v1';
 const $ = id => document.getElementById(id);
@@ -271,7 +272,7 @@ function load(d) {
   let src = d && d.pattern ? d : null;
   if (!src) { try { src = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {} }
   if (src) S = {...DEF, ...src};
-  if (src && !src.shadV2) { S.beats = SHAD.beats; S.unit = SHAD.unit; S.bpm = SHAD.bpm; S.pattern = [...SHAD.pattern]; S.vel = [...SHAD.vel]; S.off = [...SHAD.off]; S.shadV = S.shadV2 = true; }
+  if (src && !src.shadV3) { S.beats = SHAD.beats; S.unit = SHAD.unit; S.bpm = SHAD.bpm; S.pattern = [...SHAD.pattern]; S.vel = [...SHAD.vel]; S.off = [...SHAD.off]; S.shadV = S.shadV2 = S.shadV3 = true; }
   S.prog = S.prog.filter(c => CHORDS[c]);
   if (!S.prog.length) S.prog = [...DEF.prog];
   fitPattern();
