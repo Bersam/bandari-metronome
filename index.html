@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bandari chord metronome</title>
+<meta name="claude:search" content="A metronome that strums real guitar chords on each beat instead of beeping, defaulting to a 6/8 Bandari groove with A minor and E major. Set the tempo and beats per bar, choose what each beat plays (bass, down strum, up strum, muted chuck or rest) and build a bar-by-bar chord progression. Deep sea-teal stage with a large chord name, fingering diagram and glowing beat circles. A listening panel names the chord it hears from the microphone or a recording and shows whether each strum is on the beat, ahead or behind. Also known as a chord backing track, strum trainer or guitar practice metronome.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a3a45;--deep:#072a33;--panel:#0f4a57;--line:#1f6372;--ink:#f4efe4;--mute:#a9c9cc;--sea:#3fd0c9;--coral:#ff6b57;--sand:#f1d9a7}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Vazirmatn,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sea)}
+:focus-visible{outline:3px solid var(--sand);outline-offset:2px}
+input,select{font-size:16px;min-height:44px;background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:0 10px}
+header{padding:18px max(4vw,16px) 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.05;margin:0;font-weight:800}
+header span{color:var(--mute);font-size:17px}
+main{max-width:1240px;margin:0 auto;padding:14px max(4vw,16px) 40px;display:grid;gap:18px}
+.stage{background:var(--deep);border-radius:22px;padding:clamp(16px,3vw,30px);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 26px;align-items:center;position:relative;overflow:hidden}
+.stage::before{content:"";position:absolute;inset:auto -10% -60% -10%;height:90%;background:radial-gradient(ellipse at 50% 0,#0f5c66 0,transparent 70%);pointer-events:none}
+.stage>*{position:relative}
+.now{display:grid;gap:2px}
+#chord{font-size:clamp(72px,15vw,150px);line-height:.95;font-weight:800;letter-spacing:-.02em}
+#chordFa{font-size:clamp(20px,3vw,28px);color:var(--sand);justify-self:start}
+#next{color:var(--mute);font-size:16px;margin-top:6px}
+#diagram{width:clamp(120px,20vw,170px)}
+#diagram text{font-family:Vazirmatn,sans-serif}
+.beats{grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px}
+.beat{display:grid;justify-items:center;gap:4px;padding:10px 2px;border-radius:16px;background:var(--panel);border:2px solid transparent;transition:background .06s,transform .06s}
+.beat b{font-size:clamp(20px,3.4vw,30px);line-height:1}
+.beat small{font-size:13px;color:var(--mute);white-space:nowrap}
+.beat.acc b{color:var(--sand)}
+.beat.on{background:var(--sea);color:var(--deep);transform:scale(1.04)}
+.beat.on small,.beat.on.acc b{color:var(--deep)}
+.beat.on.first{background:var(--coral)}
+.beat.rest{opacity:.55}
+#status{margin:0;padding:8px 12px;border-radius:12px;background:var(--coral);color:#2a0d08;font-weight:600}
+.listen{background:var(--deep);border-radius:22px;padding:clamp(16px,3vw,28px);display:grid;gap:14px}
+.listen h2{font-size:24px}
+#micBtn.on{background:var(--sea);color:var(--deep);border-color:var(--sea)}
+.grow{flex:1 1 220px}
+.file{flex:1 1 260px}
+.file input{padding:8px;width:100%}
+#listenMsg{margin:0;padding:10px 14px;border-radius:12px;background:var(--sand);color:#2a1c05;font-weight:600}
+.lgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px}
+@media(max-width:680px){.lgrid{grid-template-columns:1fr}}
+.heard,.timing{background:var(--panel);border-radius:18px;padding:16px 18px;display:grid;gap:8px;align-content:start}
+.heard small{color:var(--mute);font-size:14px}
+#heardChord{font-size:clamp(56px,10vw,96px);line-height:1;font-weight:800}
+#heardFa{color:var(--sand);font-size:20px;justify-self:start}
+#chordOk{font-weight:600}
+#chordOk.good{color:var(--sea)}#chordOk.bad{color:var(--coral)}
+#verdict{font-size:clamp(26px,4vw,38px);line-height:1.1}
+#verdict.on{color:var(--sea)}#verdict.ahead{color:var(--sand)}#verdict.behind{color:var(--coral)}
+.meter{position:relative;height:56px;border-radius:12px;background:var(--deep);overflow:hidden;display:flex;justify-content:space-between;align-items:flex-end;padding:0 10px 4px;font-size:13px;color:var(--mute)}
+.meter em{font-style:normal;position:relative}
+#zone{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);background:#3fd0c933;border-inline:2px solid var(--sea)}
+#needle{position:absolute;top:6px;bottom:22px;width:6px;margin-left:-3px;border-radius:3px;background:var(--ink);left:50%;transition:left .12s}
+.histwrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.histwrap span:first-child{align-self:start}.histwrap span:last-child{align-self:end}
+#hist{height:84px;display:flex;gap:3px;overflow-x:auto;background:linear-gradient(transparent calc(50% - 1px),var(--line) 0 calc(50% + 1px),transparent 0);border-radius:8px}
+#hist span{flex:0 0 9px;position:relative}
+#hist i{position:absolute;left:0;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:var(--sea)}
+#hist .ahead i{background:var(--sand)}#hist .behind i{background:var(--coral)}
+@media(prefers-reduced-motion:reduce){#needle{transition:none}}
+.hint{color:var(--mute);font-size:14px;margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#play{min-width:150px;font-size:20px;font-weight:800;background:var(--coral);border-color:var(--coral);color:#2a0d08;min-height:56px;border-radius:16px}
+#play.on{background:var(--sand);border-color:var(--sand)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+section{background:var(--panel);border-radius:18px;padding:16px 18px;display:grid;gap:12px;align-content:start}
+h2{font-size:18px;margin:0;font-weight:800}
+label{display:grid;gap:4px;color:var(--mute);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bpm{font-size:44px;font-weight:800;line-height:1;width:3.4ch;text-align:center;background:none;border:0;padding:0}
+input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;background:none}
+.sig{display:flex;align-items:center;gap:8px;font-size:28px;font-weight:800}
+.sig input{width:72px;text-align:center;font-size:24px;font-weight:800}
+.sig select{font-size:24px;font-weight:800}
+#prog{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:stretch;border-radius:12px;overflow:hidden;border:2px solid var(--line);background:var(--deep)}
+.chip button{border:0;border-radius:0;background:none;min-width:44px}
+.chip .c{font-weight:800;font-size:18px;padding:0 12px}
+.chip .c i{font-style:normal;color:var(--mute);font-size:13px;font-weight:400;margin-inline-end:6px}
+.chip .x{color:var(--mute);border-inline-start:1px solid var(--line)}
+.chip.cur{border-color:var(--sea)}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:14px;color:var(--mute);margin:0}
+.legend dt{font-weight:800;color:var(--ink)}
+.legend dd{margin:0}
+.on-tog[aria-pressed=true]{background:var(--sea);color:var(--deep);border-color:var(--sea)}
+@media(max-width:560px){.stage{grid-template-columns:1fr auto}.beat small{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.beat{transition:none}.beat.on{transform:none}}
+</style>
+</head>
+<body>
+<header><h1>Bandari chord metronome</h1><span lang="fa" dir="rtl">مترونوم آکورد بندری</span></header>
+<main>
+  <div class="stage">
+    <div class="now">
+      <div id="chord">Am</div>
+      <div id="chordFa" lang="fa" dir="rtl">لا مینور</div>
+      <div id="next">Next bar: E</div>
+    </div>
+    <svg id="diagram" viewBox="0 0 120 150" role="img" aria-label="Chord fingering"></svg>
+    <div class="beats" id="beats"></div>
+  </div>
+
+  <div class="bar">
+    <button id="play" aria-pressed="false">Play</button>
+    <button id="tap">Tap tempo</button>
+    <button id="clickTog" class="on-tog" aria-pressed="true">Click under chords</button>
+    <button id="countTog" class="on-tog" aria-pressed="false">Count-in bar</button>
+    <p id="status" role="status" hidden></p>
+    <p class="hint">Space starts and stops. Tap a beat circle to change what it plays. No sound on iPhone? Check the volume and turn off silent mode.</p>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>Tempo</h2>
+      <div class="row">
+        <button id="bpmDown" aria-label="Slower">−</button>
+        <input id="bpm" class="bpm" type="number" min="30" max="300" value="150" aria-label="Beats per minute">
+        <button id="bpmUp" aria-label="Faster">+</button>
+        <span id="bpmNote" class="hint"></span>
+      </div>
+      <input id="bpmRange" type="range" min="30" max="300" value="150" aria-label="Tempo slider">
+      <label>Volume<input id="vol" type="range" min="0" max="100" value="80"></label>
+    </section>
+
+    <section>
+      <h2>Time signature</h2>
+      <div class="sig">
+        <input id="beatsN" type="number" min="1" max="16" value="6" aria-label="Beats per bar">
+        <span>/</span>
+        <select id="unit" aria-label="Beat unit"><option value="4">4</option><option value="8" selected>8</option></select>
+      </div>
+      <div class="row" id="presets"></div>
+      <dl class="legend">
+        <dt>Bass</dt><dd>Root note of the chord only</dd>
+        <dt>Down</dt><dd>Full strum, low to high strings</dd>
+        <dt>Up</dt><dd>Lighter strum on the top strings</dd>
+        <dt>Chuck</dt><dd>Muted, percussive strum</dd>
+        <dt>Rest</dt><dd>Silence (the click still counts it)</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Chord progression, one chord per bar</h2>
+      <div id="prog"></div>
+      <div class="row" id="addChord"></div>
+      <p class="hint">Tap a chord to switch it, × to remove the bar.</p>
+    </section>
+  </div>
+  <section class="listen" id="listenBox">
+    <h2>Listen to me play</h2>
+    <p class="hint">The mic hears your guitar, names the chord and checks each strum against the beat. Wear headphones (or use "Mute guitar"), or the mic will pick up the metronome itself.</p>
+    <div class="row">
+      <button id="micBtn" aria-pressed="false">Start listening</button>
+      <button id="calBtn">Calibrate timing</button>
+      <button id="muteTog" class="on-tog" aria-pressed="false">Mute guitar while listening</button>
+    </div>
+    <div class="row">
+      <label class="grow">Mic sensitivity<input id="sens" type="range" min="0" max="100" value="55"></label>
+      <label class="file">Or check a recording of yourself<input id="recFile" type="file" accept="audio/*,video/*"></label>
+    </div>
+    <p id="listenMsg" role="status" hidden></p>
+    <div class="lgrid">
+      <div class="heard">
+        <small>Chord I hear</small>
+        <b id="heardChord">–</b>
+        <span id="heardFa" lang="fa" dir="rtl"></span>
+        <span id="chordOk"></span>
+      </div>
+      <div class="timing">
+        <b id="verdict">Waiting for a strum</b>
+        <div class="meter" aria-hidden="true"><span id="zone"></span><i id="needle"></i><em>Ahead</em><em>On beat</em><em>Behind</em></div>
+        <div class="histwrap"><span>Ahead</span><div id="hist"></div><span>Behind</span></div>
+        <p id="stats" class="hint"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+const CHORDS = {
+  Am: {fa: 'لا مینور', frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0], root: 1},
+  E:  {fa: 'می ماجور', frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0], root: 0}
+};
+const OPEN = [40, 45, 50, 55, 59, 64]; // E2 A2 D3 G3 B3 E4
+const ACTS = ['B', 'D', 'U', 'X', '-'];
+const ACT_NAME = {B: 'Bass', D: 'Down', U: 'Up', X: 'Chuck', '-': 'Rest'};
+const PRESETS = {
+  'Bandari groove': n => n === 6 ? ['B','D','U','B','D','U'] : gen(n),
+  'With chucks': n => n === 6 ? ['B','X','U','D','X','U'] : gen(n).map((a, i) => i && i % 2 ? 'X' : a),
+  'Pulse': n => Array.from({length: n}, (_, i) => i === 0 ? 'B' : (n % 3 === 0 && i % 3 === 0) ? 'D' : '-'),
+  'Every beat': n => Array.from({length: n}, () => 'D')
+};
+function gen(n) { return Array.from({length: n}, (_, i) => i === 0 ? 'B' : i % 2 ? 'D' : 'U'); }
+
+const DEF = {bpm: 150, beats: 6, unit: 8, pattern: ['B','D','U','B','D','U'], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false};
+let S = {...DEF};
+const KEY = 'bandari-chord-metronome-v1';
+const $ = id => document.getElementById(id);
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+}
+function load(d) {
+  let src = d && d.pattern ? d : null;
+  if (!src) { try { src = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {} }
+  if (src) S = {...DEF, ...src};
+  S.prog = S.prog.filter(c => CHORDS[c]);
+  if (!S.prog.length) S.prog = [...DEF.prog];
+  fitPattern();
+}
+function fitPattern() {
+  S.beats = Math.max(1, Math.min(16, S.beats | 0 || 6));
+  if (!Array.isArray(S.pattern) || S.pattern.length !== S.beats) S.pattern = PRESETS['Bandari groove'](S.beats);
+}
+function accentOf(i) { return i === 0 || (S.beats % 3 === 0 && S.beats > 3 && i % 3 === 0); }
+
+/* ---------- audio ---------- */
+let ac, out, voices = [], bufs = new Map();
+// Tiny silent WAV looped in an <audio> element: on iPhone this moves the page to the
+// "playback" audio session so Web Audio is heard even with the silent switch on.
+let keepAlive;
+function silentWav() {
+  const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+}
+function unlock() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  try {
+    if (!keepAlive) { keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); }
+    const pr = keepAlive.play(); if (pr) pr.catch(() => {});
+  } catch (e) {}
+  initAudio();
+  try { const src = ac.createBufferSource(); src.buffer = ac.createBuffer(1, 1, 22050); src.connect(ac.destination); src.start(0); } catch (e) {}
+  return ac.state === 'running' ? Promise.resolve() : ac.resume();
+}
+function status(t) { $('status').textContent = t; $('status').hidden = !t; }
+function initAudio() {
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  out = ac.createGain();
+  const body = ac.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 180; body.Q.value = 1; body.gain.value = 4;
+  const air = ac.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 6000;
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  out.connect(body); body.connect(air); air.connect(comp); comp.connect(ac.destination);
+  setVol();
+}
+function setVol() { if (out) out.gain.value = (S.vol / 100) ** 2 * 0.9; }
+
+// Karplus–Strong plucked string, cached per note; playbackRate corrects the tuning exactly
+function pluck(midi) {
+  if (bufs.has(midi)) return bufs.get(midi);
+  const sr = ac.sampleRate, f = 440 * 2 ** ((midi - 69) / 12);
+  const N = Math.round(sr / f), len = Math.floor(sr * 3.2);
+  const buf = ac.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < N; i++) d[i] = Math.random() * 2 - 1;
+  for (let k = 0; k < 2; k++) for (let i = 1; i < N; i++) d[i] = (d[i] + d[i - 1]) / 2; // softer pick
+  const decay = midi < 50 ? 0.9975 : 0.996;
+  for (let i = N; i < len; i++) d[i] = decay * 0.5 * (d[i - N] + (d[i - N - 1] || 0));
+  const fade = Math.floor(sr * 0.2);
+  for (let i = 0; i < fade; i++) d[len - 1 - i] *= i / fade;
+  const v = {buf, rate: f * (N + 0.5) / sr};
+  bufs.set(midi, v);
+  return v;
+}
+function damp(s, t) {
+  const v = voices[s];
+  if (!v) return;
+  v.g.gain.cancelScheduledValues(t);
+  v.g.gain.setTargetAtTime(0, t, 0.012);
+  try { v.src.stop(t + 0.15); } catch (e) {}
+  voices[s] = null;
+}
+function note(s, midi, t, vel, dur) {
+  damp(s, t);
+  const p = pluck(midi), src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = p.buf; src.playbackRate.value = p.rate;
+  g.gain.value = vel;
+  let node = g;
+  if (ac.createStereoPanner) { const pan = ac.createStereoPanner(); pan.pan.value = (s - 2.5) * 0.08; g.connect(pan); node = pan; }
+  src.connect(g); node.connect(out);
+  src.start(t);
+  if (dur) { g.gain.setTargetAtTime(0, t + dur, 0.008); src.stop(t + dur + 0.1); }
+  else voices[s] = {src, g};
+}
+function noise(t, vel) {
+  const len = Math.floor(ac.sampleRate * 0.05), b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.8; g.gain.value = vel;
+  src.connect(bp); bp.connect(g); g.connect(out); src.start(t);
+}
+function click(t, acc) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = acc ? 1700 : 1150;
+  g.gain.setValueAtTime(acc ? 0.22 : 0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.05);
+}
+function playBeat(act, name, t, acc) {
+  const c = CHORDS[name], beat = 60 / S.bpm;
+  const strings = c.frets.map((f, s) => f < 0 ? null : {s, m: OPEN[s] + f}).filter(Boolean);
+  const gap = Math.min(0.016, beat / 14), vel = acc ? 1 : 0.8;
+  if (act === 'B') {
+    const s = c.root;
+    note(s, OPEN[s] + c.frets[s], t, 1.1 * vel);
+  } else if (act === 'D') {
+    strings.forEach((x, i) => note(x.s, x.m, t + i * gap, (0.55 + Math.random() * 0.1) * vel));
+  } else if (act === 'U') {
+    strings.slice(-4).reverse().forEach((x, i) => note(x.s, x.m, t + i * gap * 0.8, (0.38 + Math.random() * 0.08) * vel));
+  } else if (act === 'X') {
+    for (let s = 0; s < 6; s++) damp(s, t);
+    strings.forEach((x, i) => note(x.s, x.m, t + i * gap * 0.5, 0.45, 0.035));
+    noise(t, 0.35 * vel);
+  }
+}
+
+/* ---------- scheduler ---------- */
+let beatHist = [], listening = false;
+let playing = false, nextT = 0, beatI = 0, barI = 0, timer = null, lastChord = null, queue = [], cur = {beat: -1, bar: 0, count: false};
+function schedule() {
+  while (nextT < ac.currentTime + 0.12) {
+    const count = barI < 0, acc = accentOf(beatI);
+    const nm = count ? null : S.prog[barI % S.prog.length];
+    beatHist.push({t: nextT, bar: barI, act: count ? 'C' : (S.pattern[beatI] || '-'), chord: nm});
+    if (beatHist.length > 64) beatHist.shift();
+    if (count || (listening && S.clickOnly)) click(nextT, beatI === 0);
+    else {
+      const name = S.prog[barI % S.prog.length], act = S.pattern[beatI] || '-';
+      if (name !== lastChord && act !== '-') { for (let s = 0; s < 6; s++) damp(s, nextT); lastChord = name; }
+      playBeat(act, name, nextT, acc);
+      if (S.click) click(nextT, beatI === 0);
+    }
+    queue.push({t: nextT, beat: beatI, bar: barI});
+    nextT += 60 / S.bpm;
+    if (++beatI >= S.beats) { beatI = 0; barI = barI < 0 ? 0 : (barI + 1) % S.prog.length; }
+  }
+}
+async function start() {
+  let p;
+  try { p = unlock(); } catch (e) { status('This browser could not start audio.'); return; }
+  playing = true; renderPlay(); status('');
+  try { await Promise.race([p, new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
+  if (!playing) return;
+  if (ac.state !== 'running') { playing = false; renderPlay(); status('Audio is blocked here. Tap Play again; if it stays silent, open the page in its own browser tab.'); return; }
+  playing = true; beatI = 0; barI = S.countIn ? -1 : 0; lastChord = null; queue = [];
+  nextT = ac.currentTime + 0.08;
+  schedule();
+  timer = setInterval(schedule, 25);
+  requestAnimationFrame(frame);
+  renderPlay();
+}
+function stop() {
+  playing = false; clearInterval(timer);
+  if (keepAlive) keepAlive.pause();
+  if (ac) for (let s = 0; s < 6; s++) damp(s, ac.currentTime);
+  queue = []; cur = {beat: -1, bar: cur.bar, count: false};
+  renderPlay(); renderStage(); renderBeats(); renderProg();
+}
+function frame() {
+  if (!playing) return;
+  let moved = false;
+  while (queue.length && queue[0].t <= ac.currentTime) {
+    const q = queue.shift();
+    const barChanged = q.bar !== cur.bar || (q.bar >= 0) === cur.count;
+    cur = {beat: q.beat, bar: Math.max(0, q.bar), count: q.bar < 0};
+    if (barChanged) { renderStage(); renderProg(); }
+    moved = true;
+  }
+  if (moved) highlight();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- rendering ---------- */
+function diagram(name) {
+  const c = CHORDS[name], x = s => 15 + s * 18, y = f => 32 + f * 27;
+  let h = `<rect x="15" y="30" width="90" height="5" rx="1.5" fill="var(--ink)"/>`;
+  for (let f = 1; f <= 4; f++) h += `<line x1="15" x2="105" y1="${y(f)}" y2="${y(f)}" stroke="var(--line)" stroke-width="2"/>`;
+  for (let s = 0; s < 6; s++) h += `<line x1="${x(s)}" x2="${x(s)}" y1="32" y2="${y(4)}" stroke="var(--mute)" stroke-width="${1.2 + (5 - s) * 0.25}"/>`;
+  c.frets.forEach((f, s) => {
+    if (f < 0) h += `<text x="${x(s)}" y="22" text-anchor="middle" font-size="15" fill="var(--coral)">×</text>`;
+    else if (f === 0) h += `<circle cx="${x(s)}" cy="17" r="5" fill="none" stroke="${s === c.root ? 'var(--sand)' : 'var(--ink)'}" stroke-width="2"/>`;
+    else h += `<circle cx="${x(s)}" cy="${y(f) - 13.5}" r="8" fill="${s === c.root ? 'var(--sand)' : 'var(--sea)'}"/><text x="${x(s)}" y="${y(f) - 9}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--deep)">${c.fingers[s]}</text>`;
+  });
+  return h;
+}
+function renderStage() {
+  const name = S.prog[cur.bar % S.prog.length] || S.prog[0];
+  $('chord').textContent = cur.count ? 'Ready' : name;
+  $('chordFa').textContent = cur.count ? 'آماده' : CHORDS[name].fa;
+  $('diagram').innerHTML = diagram(cur.count ? S.prog[0] : name);
+  $('diagram').setAttribute('aria-label', (cur.count ? S.prog[0] : name) + ' chord fingering');
+  const nxt = cur.count ? S.prog[0] : S.prog[(cur.bar + 1) % S.prog.length];
+  $('next').textContent = (cur.count ? 'First bar: ' : 'Next bar: ') + nxt;
+}
+function renderBeats() {
+  const el = $('beats');
+  el.style.setProperty('--n', S.beats);
+  el.innerHTML = S.pattern.map((a, i) =>
+    `<button class="beat${accentOf(i) ? ' acc' : ''}${a === '-' ? ' rest' : ''}${i === 0 ? ' first' : ''}" data-i="${i}" aria-label="Beat ${i + 1}: ${ACT_NAME[a]}"><b>${i + 1}</b><small>${ACT_NAME[a]}</small></button>`).join('');
+  highlight();
+}
+function highlight() {
+  [...$('beats').children].forEach((b, i) => b.classList.toggle('on', i === cur.beat && playing));
+}
+function renderProg() {
+  $('prog').innerHTML = S.prog.map((c, i) =>
+    `<div class="chip${playing && !cur.count && i === cur.bar ? ' cur' : ''}"><button class="c" data-i="${i}" aria-label="Bar ${i + 1}, ${c}. Change chord"><i>${i + 1}</i>${c}</button>${S.prog.length > 1 ? `<button class="x" data-x="${i}" aria-label="Remove bar ${i + 1}">×</button>` : ''}</div>`).join('');
+}
+function renderPlay() {
+  $('play').textContent = playing ? 'Stop' : 'Play';
+  $('play').classList.toggle('on', playing);
+  $('play').setAttribute('aria-pressed', playing);
+}
+function renderControls() {
+  $('bpm').value = S.bpm; $('bpmRange').value = S.bpm;
+  $('beatsN').value = S.beats; $('unit').value = S.unit; $('vol').value = S.vol;
+  $('clickTog').setAttribute('aria-pressed', S.click);
+  $('countTog').setAttribute('aria-pressed', S.countIn);
+  $('muteTog').setAttribute('aria-pressed', S.clickOnly);
+  $('sens').value = S.sens;
+  const feel = S.unit == 8 && S.beats % 3 === 0 ? ` · ♩. = ${Math.round(S.bpm / 3)}` : '';
+  $('bpmNote').textContent = (S.unit == 8 ? '♪' : '♩') + ' per minute' + feel;
+}
+function renderAll() { renderControls(); renderStage(); renderBeats(); renderProg(); }
+
+/* ---------- events ---------- */
+function setBpm(v) { S.bpm = Math.max(30, Math.min(300, Math.round(+v) || S.bpm)); renderControls(); save(); }
+$('play').onclick = () => playing ? stop() : start();
+$('bpmDown').onclick = () => setBpm(S.bpm - 2);
+$('bpmUp').onclick = () => setBpm(S.bpm + 2);
+$('bpm').onchange = e => setBpm(e.target.value);
+$('bpmRange').oninput = e => setBpm(e.target.value);
+$('vol').oninput = e => { S.vol = +e.target.value; setVol(); save(); };
+$('clickTog').onclick = () => { S.click = !S.click; renderControls(); save(); };
+$('countTog').onclick = () => { S.countIn = !S.countIn; renderControls(); save(); };
+$('beatsN').onchange = e => {
+  const n = Math.max(1, Math.min(16, Math.round(+e.target.value) || 6));
+  S.beats = n; S.pattern = PRESETS['Bandari groove'](n);
+  if (cur.beat >= n) cur.beat = -1;
+  if (beatI >= n) beatI = 0;
+  renderAll(); save();
+};
+$('unit').onchange = e => { S.unit = +e.target.value; renderControls(); save(); };
+$('beats').onclick = e => {
+  const b = e.target.closest('.beat'); if (!b) return;
+  const i = +b.dataset.i; S.pattern[i] = ACTS[(ACTS.indexOf(S.pattern[i]) + 1) % ACTS.length];
+  renderBeats(); save();
+};
+$('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
+$('presets').onclick = e => { const k = e.target.dataset.p; if (!k) return; S.pattern = PRESETS[k](S.beats); renderBeats(); save(); };
+$('addChord').innerHTML = Object.keys(CHORDS).map(k => `<button data-a="${k}">+ ${k} <span lang="fa">${CHORDS[k].fa}</span></button>`).join('');
+$('addChord').onclick = e => { const b = e.target.closest('button'); if (!b || S.prog.length >= 32) return; S.prog.push(b.dataset.a); renderAll(); save(); };
+$('prog').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const names = Object.keys(CHORDS);
+  if (b.dataset.x != null) { S.prog.splice(+b.dataset.x, 1); if (cur.bar >= S.prog.length) cur.bar = 0; if (barI >= S.prog.length) barI = 0; }
+  else { const i = +b.dataset.i; S.prog[i] = names[(names.indexOf(S.prog[i]) + 1) % names.length]; }
+  renderAll(); save();
+};
+let taps = [];
+$('tap').onclick = () => {
+  const now = performance.now();
+  taps = taps.filter(t => now - t < 2500); taps.push(now);
+  if (taps.length > 1) setBpm(60000 * (taps.length - 1) / (now - taps[0]));
+};
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+  e.preventDefault(); playing ? stop() : start();
+});
+
+/* ---------- listening: chord + timing ---------- */
+const PCS = Object.fromEntries(Object.entries(CHORDS).map(([k, c]) => {
+  // expected chroma of this exact voicing, overtones included (an A string also sounds E, a C sounds G...)
+  const t = new Array(12).fill(0);
+  c.frets.forEach((f, s) => {
+    if (f < 0) return;
+    for (let h = 1; h <= 6; h++) t[Math.round(OPEN[s] + f + 12 * Math.log2(h)) % 12] += (s === c.root ? 1.3 : 1) * 0.7 ** (h - 1);
+  });
+  return [k, t];
+}));
+function chroma(mag, binHz) {
+  const c = new Array(12).fill(0), lo = Math.ceil(70 / binHz), hi = Math.min(mag.length - 1, Math.floor(1400 / binHz));
+  for (let i = lo; i <= hi; i++) {
+    const m = 69 + 12 * Math.log2(i * binHz / 440), r = Math.round(m), w = 1 - 2 * Math.abs(m - r);
+    c[((r % 12) + 12) % 12] += Math.sqrt(mag[i]) * w;
+  }
+  return c;
+}
+function matchChord(c) {
+  const n = Math.hypot(...c);
+  if (!n) return null;
+  let best = null, bs = -1;
+  for (const [k, t] of Object.entries(PCS)) {
+    const sc = t.reduce((a, v, i) => a + v * c[i], 0) / (Math.hypot(...t) * n);
+    if (sc > bs) { bs = sc; best = k; }
+  }
+  return {name: bs > 0.6 ? best : null, score: bs};
+}
+function fftMag(x, off, N) {
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let i = 0; i < N; i++) re[i] = (x[off + i] || 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)));
+  for (let i = 1, j = 0; i < N; i++) {
+    let b = N >> 1;
+    for (; j & b; b >>= 1) j ^= b;
+    j ^= b;
+    if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
+  }
+  for (let len = 2; len <= N; len <<= 1) {
+    const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a), h = len >> 1;
+    for (let i = 0; i < N; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const p = i + k, q = p + h, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+  const m = new Float64Array(N / 2);
+  for (let i = 0; i < N / 2; i++) m[i] = Math.hypot(re[i], im[i]);
+  return m;
+}
+// Strum onsets: energy of the first difference (stresses the pick attack) jumping well above
+// both the recent frames and the room's noise floor.
+function makeDetector(sr, onHit) {
+  const F = 256;
+  let n = 0, acc = 0, prev = [0, 0, 0], nf = 1e-7, last = -1, lastX = 0, warm = 20;
+  return (x, t0) => {
+    const k = 40 - S.sens * 0.36;
+    for (let i = 0; i < x.length; i++) {
+      const d = x[i] - lastX; lastX = x[i]; acc += d * d;
+      if (++n === F) {
+        const E = acc / F, t = t0 + (i - F + 1) / sr, pm = Math.max(prev[0], prev[1], prev[2]);
+        if (warm > 0) { warm--; nf = Math.max(nf, E); prev.shift(); prev.push(E); acc = 0; n = 0; continue; }
+        if (E > nf * k && E > pm * 2.2 && E > 2e-7 && t - last > 0.09) { last = t; onHit(t); }
+        prev.shift(); prev.push(E);
+        nf = E < nf * 3 ? nf * 0.97 + E * 0.03 : nf * 1.002;
+        acc = 0; n = 0;
+      }
+    }
+  };
+}
+const tolOf = beat => Math.min(0.06, Math.max(0.03, beat * 0.12));
+const kind = (d, beat) => Math.abs(d) <= tolOf(beat) ? 'on' : d < 0 ? 'ahead' : 'behind';
+const ms = d => Math.round(Math.abs(d) * 1000) + ' ms';
+function lmsg(t) { $('listenMsg').textContent = t; $('listenMsg').hidden = !t; }
+function showChord(r, expected) {
+  $('heardChord').textContent = r ? (r.name || '?') : '–';
+  $('heardFa').textContent = r && r.name ? CHORDS[r.name].fa : r ? 'Not sure' : '';
+  const ok = $('chordOk');
+  ok.className = '';
+  ok.textContent = '';
+  if (r && r.name && expected) {
+    ok.className = r.name === expected ? 'good' : 'bad';
+    ok.textContent = r.name === expected ? '✓ Right chord for this bar' : 'This bar is ' + expected;
+  }
+}
+function renderHits(list, beat, summary) {
+  $('hist').innerHTML = list.map(h => `<span class="${kind(h.d, beat)}"><i style="top:${50 + Math.max(-1, Math.min(1, h.d / (beat / 2))) * 44}%"></i></span>`).join('');
+  $('hist').scrollLeft = 1e6;
+  const h = list[list.length - 1];
+  if (!h) return;
+  $('zone').style.width = (2 * tolOf(beat) / beat * 100) + '%';
+  $('needle').style.left = (50 + Math.max(-0.96, Math.min(0.96, h.d / (beat / 2))) * 50) + '%';
+  const v = $('verdict');
+  if (summary) { v.className = summary.cls; v.textContent = summary.text; return; }
+  const kd = kind(h.d, beat);
+  v.className = kd;
+  v.textContent = kd === 'on' ? 'On beat' : (kd === 'ahead' ? 'Ahead by ' : 'Behind by ') + ms(h.d);
+  const last = list.slice(-16), on = last.filter(x => kind(x.d, beat) === 'on').length, avg = last.reduce((a, x) => a + x.d, 0) / last.length;
+  $('stats').textContent = `Last ${last.length} strums: ${Math.round(on / last.length * 100)}% on beat, on average ${Math.abs(avg) < 0.005 ? 'right on it' : ms(avg) + (avg < 0 ? ' ahead' : ' behind')}.`;
+}
+
+/* live microphone */
+let mic = null, micNodes = [], an = null, hits = [], calib = null, chordTimer = null;
+function blocked() {
+  lmsg('The microphone is not allowed in this view. You can still check a recording of yourself with the file picker above. Live listening works when this page is opened directly in a browser that allows the microphone.');
+}
+async function startListen() {
+  lmsg('');
+  try { await unlock(); } catch (e) {}
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { blocked(); return; }
+  try { mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}}); }
+  catch (e) { blocked(); return; }
+  const src = ac.createMediaStreamSource(mic), hpf = ac.createBiquadFilter(), proc = ac.createScriptProcessor(512, 1, 1), sink = ac.createGain();
+  hpf.type = 'highpass'; hpf.frequency.value = 70;
+  an = ac.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0;
+  sink.gain.value = 0;
+  src.connect(hpf); hpf.connect(an); hpf.connect(proc); proc.connect(sink); sink.connect(ac.destination);
+  micNodes = [src, hpf, proc, sink];
+  const det = makeDetector(ac.sampleRate, liveHit);
+  proc.onaudioprocess = e => det(e.inputBuffer.getChannelData(0), (e.playbackTime || ac.currentTime + 512 / ac.sampleRate) - 1024 / ac.sampleRate);
+  listening = true; hits = [];
+  chordTimer = setInterval(liveChord, 150);
+  renderListenBtn();
+  if (!playing) lmsg('Listening. Start the metronome to check your timing; chords are named either way.');
+}
+function stopListen() {
+  listening = false; calib = null;
+  clearInterval(chordTimer);
+  if (mic) mic.getTracks().forEach(t => t.stop());
+  micNodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
+  mic = null; micNodes = []; an = null;
+  renderListenBtn();
+}
+function renderListenBtn() {
+  $('micBtn').textContent = listening ? 'Stop listening' : 'Start listening';
+  $('micBtn').setAttribute('aria-pressed', listening);
+  $('micBtn').classList.toggle('on', listening);
+}
+const fbuf = new Float32Array(4096), tbuf = new Float32Array(8192);
+function liveChord() {
+  if (!an) return;
+  an.getFloatTimeDomainData(tbuf);
+  let e = 0;
+  for (let i = 0; i < tbuf.length; i += 4) e += tbuf[i] * tbuf[i];
+  if (Math.sqrt(e / (tbuf.length / 4)) < 0.004 * (1.6 - S.sens / 100)) return;
+  an.getFloatFrequencyData(fbuf);
+  const mag = Array.from(fbuf, db => 10 ** (db / 20));
+  showChord(matchChord(chroma(mag, ac.sampleRate / 8192)), playing && !cur.count ? S.prog[cur.bar % S.prog.length] : null);
+}
+function nearestBeat(t) {
+  if (!playing) return null;
+  const sounding = beatHist.filter(b => b.act !== '-'), pool = sounding.length ? sounding : beatHist;
+  let best = null;
+  for (const b of pool) if (!best || Math.abs(t - b.t) < Math.abs(t - best.t)) best = b;
+  return best;
+}
+function liveHit(tm) {
+  const beat = 60 / S.bpm;
+  if (calib) {
+    const b = nearestBeat(tm);
+    if (!b) return;
+    calib.push(tm - b.t);
+    lmsg(`Calibrating: ${calib.length} of 8. Keep playing exactly on the click.`);
+    if (calib.length >= 8) {
+      const s = [...calib].sort((a, c) => a - c);
+      S.lat = (s[3] + s[4]) / 2; calib = null; save();
+      lmsg(`Calibrated. ${Math.round(S.lat * 1000)} ms of device delay will be subtracted from every strum.`);
+    }
+    return;
+  }
+  const lat = S.lat ?? ((ac.outputLatency || ac.baseLatency || 0.01) + 0.03);
+  const t = tm - lat, b = nearestBeat(t);
+  if (!b) return;
+  const d = t - b.t;
+  if (Math.abs(d) > beat / 2) return;
+  hits.push({d}); if (hits.length > 48) hits.shift();
+  renderHits(hits, beat);
+}
+$('micBtn').onclick = () => listening ? stopListen() : startListen();
+$('calBtn').onclick = async () => {
+  if (!listening) await startListen();
+  if (!listening) return;
+  if (!playing) await start();
+  calib = [];
+  lmsg('Calibrating: strum or clap exactly on the click for 8 beats.');
+};
+$('muteTog').onclick = () => { S.clickOnly = !S.clickOnly; renderControls(); save(); };
+$('sens').oninput = e => { S.sens = +e.target.value; save(); };
+
+/* recording analysis */
+$('recFile').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  lmsg('Reading ' + f.name + '…');
+  try {
+    initAudio();
+    const ab = await f.arrayBuffer();
+    const buf = await new Promise((res, rej) => { const p = ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    analyse(buf, f.name);
+  } catch (err) { lmsg('Could not read that file. Try an MP3, WAV, M4A or a phone video.'); }
+  e.target.value = '';
+};
+function analyse(buf, fname) {
+  const sr = buf.sampleRate, x = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / buf.numberOfChannels; }
+  const on = [];
+  makeDetector(sr, t => on.push(t))(x, 0);
+  if (on.length < 4) { lmsg('I heard fewer than 4 strums in that recording. Try a louder recording or raise the mic sensitivity.'); return; }
+  const beat = 60 / S.bpm;
+  let sx = 0, sy = 0;
+  for (const t of on) { sx += Math.cos(2 * Math.PI * t / beat); sy += Math.sin(2 * Math.PI * t / beat); }
+  const ph = (Math.atan2(sy, sx) / (2 * Math.PI)) * beat;
+  const rows = on.map(t => { const n = Math.round((t - ph) / beat); return {t, n, d: t - (ph + n * beat)}; });
+  const n0 = rows[0].n, N = rows.length;
+  let chordsOk = 0, chordsHeard = 0;
+  rows.forEach(r => {
+    const m = matchChord(chroma(fftMag(x, Math.floor((r.t + 0.06) * sr), 8192), sr / 8192));
+    const exp = S.prog[Math.floor((r.n - n0) / S.beats) % S.prog.length];
+    if (m && m.name) { chordsHeard++; if (m.name === exp) chordsOk++; }
+  });
+  const mn = rows.reduce((a, r) => a + r.n, 0) / N, mt = rows.reduce((a, r) => a + r.t, 0) / N;
+  const slope = rows.reduce((a, r) => a + (r.n - mn) * (r.t - mt), 0) / (rows.reduce((a, r) => a + (r.n - mn) ** 2, 0) || 1);
+  const bpm = 60 / slope, on_ = rows.filter(r => kind(r.d, beat) === 'on').length;
+  const third = Math.max(1, Math.floor(N / 3)), early = rows.slice(0, third).reduce((a, r) => a + r.d, 0) / third, late = rows.slice(-third).reduce((a, r) => a + r.d, 0) / third;
+  let cls = 'on', text = 'Steady and on the beat';
+  if (bpm > S.bpm * 1.02 || late - early < -tolOf(beat)) { cls = 'ahead'; text = 'Rushing ahead of the tempo'; }
+  else if (bpm < S.bpm * 0.98 || late - early > tolOf(beat)) { cls = 'behind'; text = 'Dragging behind the tempo'; }
+  else if (on_ / N < 0.6) { cls = 'behind'; text = 'Uneven: strums scatter around the beat'; }
+  renderHits(rows, beat, {cls, text});
+  $('stats').textContent = `${N} strums in ${fname}. ${Math.round(on_ / N * 100)}% within ${Math.round(tolOf(beat) * 1000)} ms of the beat. Your tempo: about ${Math.round(bpm)} (set to ${S.bpm}).` +
+    (chordsHeard ? ` Chords: ${Math.round(chordsOk / chordsHeard * 100)}% matched the progression, counting your first strum as bar 1.` : '');
+  lmsg('');
+  const lastM = matchChord(chroma(fftMag(x, Math.floor((rows[N - 1].t + 0.06) * sr), 8192), sr / 8192));
+  showChord(lastM, null);
+}
+
+const boot = d => { load(d); renderAll(); window.claude?.hot?.snapshot?.(() => S); };
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
