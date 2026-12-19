@@ -166,11 +166,11 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
       <h2>Tempo</h2>
       <div class="row">
         <button id="bpmDown" aria-label="Slower">−</button>
-        <input id="bpm" class="bpm" type="number" min="30" max="300" value="150" aria-label="Beats per minute">
+        <input id="bpm" class="bpm" type="number" min="30" max="400" value="150" aria-label="Beats per minute">
         <button id="bpmUp" aria-label="Faster">+</button>
         <span id="bpmNote" class="hint"></span>
       </div>
-      <input id="bpmRange" type="range" min="30" max="300" value="150" aria-label="Tempo slider">
+      <input id="bpmRange" type="range" min="30" max="400" value="150" aria-label="Tempo slider">
       <label>Volume<input id="vol" type="range" min="0" max="100" value="80"></label>
       <label>Bandari feel: <span id="feelTxt"></span><input id="feel" type="range" min="0" max="150" step="5" value="100"></label>
     </section>
@@ -202,6 +202,7 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
       <h2>Chord progression, one chord per bar</h2>
       <div id="prog"></div>
       <div class="row" id="addChord"></div>
+      <div class="row"><button id="lessonProg">Use the lesson's chords: Am Am E E7</button></div>
       <p class="hint">Tap a chord to switch it, × to remove the bar.</p>
     </section>
   </div>
@@ -241,6 +242,7 @@ if (location.protocol === 'http:' && !/^(localhost|127\.|\[::1\])/.test(location
 const CHORDS = {
   Am: {fa: 'لا مینور', frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0], root: 1},
   E:  {fa: 'می ماجور', frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0], root: 0},
+  E7: {fa: 'می هفت', frets: [0, 2, 0, 1, 0, 0], fingers: [0, 2, 0, 1, 0, 0], root: 0},
   Em: {fa: 'می مینور', frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0], root: 0}
 };
 const OPEN = [40, 45, 50, 55, 59, 64]; // E2 A2 D3 G3 B3 E4
@@ -257,10 +259,12 @@ function gen(n) { return Array.from({length: n}, (_, i) => i === 0 ? 'B' : i % 2
 // Measured from the lesson video, counted from the player's beat 1: down, down, up, mute, down, up.
 // vel = loudness per stroke; off = how late each stroke lands, in fractions of one eighth
 // (each half-bar goes long, medium, short; the mute on 4 chokes the strings until the down on 5).
-const SHAD = {beats: 6, unit: 8, bpm: 250, pattern: ['D','D','U','X','D','U'], vel: [0.7, 0.85, 0.75, 0.7, 1, 0.95], off: [0, 0.25, 0.2, -0.05, 0.2, 0.15]};
+// Averaged over two clips of the lesson (11 bars): every stroke except 1 and the mute on 4 lands about 0.2 of an eighth late.
+const SHAD = {beats: 6, unit: 8, bpm: 250, pattern: ['D','D','U','X','D','U'], vel: [0.75, 0.85, 0.9, 0.6, 0.9, 0.95], off: [0, 0.2, 0.18, -0.02, 0.19, 0.18]};
+const LESSON_PROG = ['Am', 'Am', 'E', 'E7'];
 const SHAD_JSON = {beats: 6, unit: 8, bpm: 140, pattern: ['D','U','D','X','U','U'], vel: [1, 0.6, 0.8, 1, 0.7, 0.6]};
 const BUILTIN = {'Bandari 6/8 (Shad)': SHAD, 'Shad (your first JSON)': SHAD_JSON};
-const DEF = {bpm: 140, beats: 6, unit: 8, pattern: [...SHAD.pattern], vel: [...SHAD.vel], custom: {}, shadV: true, shadV2: true, shadV3: true, feel: 100, off: [...SHAD.off], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false, drum: false, gLen: 8, gDiff: 'full', gInput: 'tap', gGuide: false, best: 0};
+const DEF = {bpm: 140, beats: 6, unit: 8, pattern: [...SHAD.pattern], vel: [...SHAD.vel], custom: {}, shadV: true, shadV2: true, shadV3: true, shadV4: true, feel: 100, off: [...SHAD.off], prog: [...LESSON_PROG], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false, drum: false, gLen: 8, gDiff: 'full', gInput: 'tap', gGuide: false, best: 0};
 let S = {...DEF};
 const KEY = 'bandari-chord-metronome-v1';
 const $ = id => document.getElementById(id);
@@ -272,7 +276,7 @@ function load(d) {
   let src = d && d.pattern ? d : null;
   if (!src) { try { src = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {} }
   if (src) S = {...DEF, ...src};
-  if (src && !src.shadV3) { S.beats = SHAD.beats; S.unit = SHAD.unit; S.bpm = SHAD.bpm; S.pattern = [...SHAD.pattern]; S.vel = [...SHAD.vel]; S.off = [...SHAD.off]; S.shadV = S.shadV2 = S.shadV3 = true; }
+  if (src && !src.shadV4) { S.beats = SHAD.beats; S.unit = SHAD.unit; S.bpm = SHAD.bpm; S.pattern = [...SHAD.pattern]; S.vel = [...SHAD.vel]; S.off = [...SHAD.off]; S.shadV = S.shadV2 = S.shadV3 = S.shadV4 = true; }
   S.prog = S.prog.filter(c => CHORDS[c]);
   if (!S.prog.length) S.prog = [...DEF.prog];
   fitPattern();
@@ -556,7 +560,7 @@ function renderControls() {
 function renderAll() { renderControls(); renderStage(); renderBeats(); renderProg(); if (!game) drawGame(); }
 
 /* ---------- events ---------- */
-function setBpm(v) { if (game && !game.over && playing) return; S.bpm = Math.max(30, Math.min(300, Math.round(+v) || S.bpm)); renderControls(); save(); }
+function setBpm(v) { if (game && !game.over && playing) return; S.bpm = Math.max(30, Math.min(400, Math.round(+v) || S.bpm)); renderControls(); save(); }
 $('play').onclick = () => playing ? stop() : start();
 $('bpmDown').onclick = () => setBpm(S.bpm - 2);
 $('bpmUp').onclick = () => setBpm(S.bpm + 2);
@@ -631,7 +635,7 @@ function parsePattern(txt) {
     if (st.velocity != null) vel[k] = Math.max(0.05, Math.min(1.2, +st.velocity || 0.8));
     if (st.offset != null) off[k] = Math.max(-0.45, Math.min(0.45, +st.offset || 0));
   });
-  const bpm = j.bpm ? Math.max(30, Math.min(300, Math.round(+j.bpm))) : null;
+  const bpm = j.bpm ? Math.max(30, Math.min(400, Math.round(+j.bpm))) : null;
   return {name: String(j.name || 'My pattern').slice(0, 40), beats, unit, bpm, pattern, vel, off};
 }
 function toJson() {
@@ -661,6 +665,7 @@ $('prog').onclick = e => {
   else { const i = +b.dataset.i; S.prog[i] = names[(names.indexOf(S.prog[i]) + 1) % names.length]; }
   renderAll(); save();
 };
+$('lessonProg').onclick = () => { if (game && !game.over && playing) return; S.prog = [...LESSON_PROG]; if (cur.bar >= S.prog.length) cur.bar = 0; renderAll(); save(); };
 let taps = [];
 $('tap').onclick = () => {
   const now = performance.now();
@@ -696,6 +701,7 @@ const PCS = Object.fromEntries(Object.entries(CHORDS).map(([k, c]) => {
   });
   return [k, t];
 }));
+const same = (a, b) => !!a && !!b && a.replace(/7$/, '') === b.replace(/7$/, '');
 function chroma(mag, binHz) {
   const c = new Array(12).fill(0), lo = Math.ceil(70 / binHz), hi = Math.min(mag.length - 1, Math.floor(1400 / binHz));
   for (let i = lo; i <= hi; i++) {
@@ -769,8 +775,8 @@ function showChord(r, expected) {
   ok.className = '';
   ok.textContent = '';
   if (r && r.name && expected) {
-    ok.className = r.name === expected ? 'good' : 'bad';
-    ok.textContent = r.name === expected ? '✓ Right chord for this bar' : 'This bar is ' + expected;
+    ok.className = same(r.name, expected) ? 'good' : 'bad';
+    ok.textContent = same(r.name, expected) ? '✓ Right chord for this bar' : 'This bar is ' + expected;
   }
 }
 function renderHits(list, beat, summary) {
@@ -940,7 +946,7 @@ function analyse(buf, fname) {
   rows.forEach(r => {
     const m = matchChord(chroma(fftMag(x, Math.floor((r.t + 0.06) * sr), 8192), sr / 8192));
     const exp = S.prog[Math.floor((r.n - n0) / S.beats) % S.prog.length];
-    if (m && m.name) { chordsHeard++; if (m.name === exp) chordsOk++; }
+    if (m && m.name) { chordsHeard++; if (same(m.name, exp)) chordsOk++; }
   });
   const mn = rows.reduce((a, r) => a + r.n, 0) / N, mt = rows.reduce((a, r) => a + r.t, 0) / N;
   const slope = rows.reduce((a, r) => a + (r.n - mn) * (r.t - mt), 0) / (rows.reduce((a, r) => a + (r.n - mn) ** 2, 0) || 1);
@@ -1019,7 +1025,7 @@ function gameHit(t, lane, fromMic) {
   judge(best, Math.abs(d) <= PERFECT ? 'perfect' : 'good', d);
   if (fromMic) setTimeout(() => {
     const r = readChord();
-    if (r && r.name && r.name !== best.chord && (best.res === 'perfect' || best.res === 'good')) {
+    if (r && r.name && !same(r.name, best.chord) && (best.res === 'perfect' || best.res === 'good')) {
       game.score -= best.pts; game.counts[best.res]--; game.counts.wrong++; best.res = 'wrong'; best.pts = 0; game.combo = 0;
       game.pop = {text: 'Heard ' + r.name + ', play ' + best.chord, res: 'wrong', at: ac.currentTime};
       mark(game.lanes.indexOf(r.name), r.name);
@@ -1144,7 +1150,7 @@ function drawGame() {
   }
   if (!g.preview && !g.over && !g.demo && S.gInput === 'mic' && now >= g.t0 - g.beat * S.beats) {
     const h = g.heard && ac.currentTime - g.heard.at < 0.45 ? g.heard.r : null, exp = expectedAt(now);
-    const nm = h && h.name, ok = nm === exp;
+    const nm = h && h.name, ok = same(nm, exp);
     const txt = !h ? 'Hearing: –' : !nm ? 'Hearing: not sure' : ok ? 'Hearing ' + nm + ' ✓' : 'Hearing ' + nm + ' ✗  play ' + exp;
     x.font = '700 17px Vazirmatn, system-ui, sans-serif'; x.textAlign = 'left';
     const tw = x.measureText(txt).width;
