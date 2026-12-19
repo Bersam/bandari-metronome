@@ -145,7 +145,7 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
       <label>Notes<select id="gDiff"><option value="easy">Easy: bass and down only</option><option value="full">Full strum pattern</option></select></label>
       <button id="gGuide" class="on-tog" aria-pressed="false">Guide guitar</button>
     </div>
-    <p class="hint">Notes fall in the lane of the chord to play, and the shape says how: circle = bass, ▼ = down strum, ▲ = up strum, × = chuck. Hit them as they cross the line: tap the lane (or press F / J, Space for any lane), or strum your guitar with headphones on. A 6/8 Bandari drum groove plays along. It uses your tempo, strum pattern and chord progression above.</p>
+    <p class="hint">Notes fall in the lane of the chord to play, and the shape says how: circle = bass, ▼ = down strum, ▲ = up strum, × = chuck. With the microphone, a badge shows the chord it hears, and wrong chords or extra strums are marked in red. Hit notes as they cross the line: tap the lane (or press F / J, Space for any lane), or strum your guitar with headphones on. A 6/8 Bandari drum groove plays along. It uses your tempo, strum pattern and chord progression above.</p>
   </section>
 
   <div class="grid">
@@ -731,7 +731,9 @@ function liveChord() {
   if (Math.sqrt(e / (tbuf.length / 4)) < 0.004 * (1.6 - S.sens / 100)) return;
   an.getFloatFrequencyData(fbuf);
   const mag = Array.from(fbuf, db => 10 ** (db / 20));
-  showChord(matchChord(chroma(mag, ac.sampleRate / 8192)), playing && !cur.count ? S.prog[cur.bar % S.prog.length] : null);
+  const res = matchChord(chroma(mag, ac.sampleRate / 8192));
+  if (game && !game.over) game.heard = {r: res, at: ac.currentTime};
+  showChord(res, playing && !cur.count ? S.prog[cur.bar % S.prog.length] : null);
 }
 function nearestBeat(t) {
   if (!playing) return null;
@@ -838,7 +840,7 @@ function buildNotes(t0, bars) {
 }
 function newGame(t0) {
   game = {...buildNotes(t0, S.gLen), t0, beat: 60 / S.bpm, bars: S.gLen, score: 0, combo: 0, maxCombo: 0,
-    counts: {perfect: 0, good: 0, wrong: 0, miss: 0}, pop: null, flash: [], over: false, ending: false, stopped: false};
+    counts: {perfect: 0, good: 0, wrong: 0, miss: 0, extra: 0}, pop: null, flash: [], marks: [], heard: null, over: false, ending: false, stopped: false};
   $('gMsg').textContent = '';
   renderGameHud();
 }
@@ -865,7 +867,17 @@ function gameHit(t, lane, fromMic) {
     const sc = d + (lane != null && n.lane !== lane ? 0.06 : 0);
     if (sc < bs) { bs = sc; best = n; }
   }
-  if (!best) return;
+  if (!best) {
+    if (t < game.t0 - 0.1) return;
+    const lb = lane;
+    setTimeout(() => {
+      const r = fromMic ? readChord() : null, nm = r && r.name;
+      game.counts.extra++;
+      game.pop = {text: fromMic ? 'Extra strum' + (nm ? ': heard ' + nm : '') : 'No note there', res: 'extra', at: ac.currentTime};
+      mark(nm ? game.lanes.indexOf(nm) : lb, nm);
+    }, fromMic ? 110 : 0);
+    return;
+  }
   const d = t - best.t;
   if (lane != null && best.lane !== lane) { judge(best, 'wrong', d); return; }
   judge(best, Math.abs(d) <= PERFECT ? 'perfect' : 'good', d);
@@ -873,10 +885,21 @@ function gameHit(t, lane, fromMic) {
     const r = readChord();
     if (r && r.name && r.name !== best.chord && (best.res === 'perfect' || best.res === 'good')) {
       game.score -= best.pts; game.counts[best.res]--; game.counts.wrong++; best.res = 'wrong'; best.pts = 0; game.combo = 0;
-      game.pop = {text: 'Wrong chord: heard ' + r.name, res: 'wrong', at: ac.currentTime};
+      game.pop = {text: 'Heard ' + r.name + ', play ' + best.chord, res: 'wrong', at: ac.currentTime};
+      mark(game.lanes.indexOf(r.name), r.name);
       renderGameHud();
     }
   }, 110);
+}
+// red ring at the hit line where the wrong sound landed (outside the lanes if that chord isn't in the song)
+function mark(lane, name) {
+  if (!game) return;
+  game.marks.push({lane: lane == null ? -1 : lane, name: name || '', at: ac.currentTime});
+  if (game.marks.length > 8) game.marks.shift();
+}
+function expectedAt(t) {
+  const k = Math.floor((t - game.t0) / game.beat);
+  return S.prog[(k < 0 ? 0 : Math.floor(k / S.beats)) % S.prog.length];
 }
 function gameTap(lane) {
   if (!game || game.over || !ac) return;
@@ -962,11 +985,34 @@ function drawGame() {
     noteShape(x, n.act, left + (n.lane + 0.5) * lw, hitY - dt * sc, sz, LANE_COL[n.lane % LANE_COL.length]);
     x.globalAlpha = 1;
   }
+  // wrong-sound markers
+  for (const m of g.marks || []) {
+    const age = ac.currentTime - m.at;
+    if (age > 0.9) continue;
+    const a = 1 - age / 0.9, cx = m.lane >= 0 ? left + (m.lane + 0.5) * lw : W / 2, rr = sz * (1.2 + age * 1.4);
+    x.globalAlpha = a; x.strokeStyle = '#ff6b57'; x.lineWidth = 4;
+    x.beginPath(); x.arc(cx, hitY, rr, 0, 7); x.stroke();
+    if (m.name && m.lane < 0) { x.fillStyle = '#ff6b57'; x.font = '800 20px Vazirmatn, system-ui, sans-serif'; x.fillText(m.name, cx, hitY - rr - 6); }
+    x.globalAlpha = 1;
+  }
+  // what the mic hears right now
+  if (!g.preview && !g.over && S.gInput === 'mic' && now >= g.t0 - g.beat * S.beats) {
+    const h = g.heard && ac.currentTime - g.heard.at < 0.45 ? g.heard.r : null, exp = expectedAt(now);
+    const nm = h && h.name, ok = nm === exp;
+    const txt = !h ? 'Hearing: –' : !nm ? 'Hearing: not sure' : ok ? 'Hearing ' + nm + ' ✓' : 'Hearing ' + nm + ' ✗  play ' + exp;
+    x.font = '700 17px Vazirmatn, system-ui, sans-serif'; x.textAlign = 'left';
+    const tw = x.measureText(txt).width;
+    x.fillStyle = !nm ? 'rgba(15,74,87,.9)' : ok ? 'rgba(63,208,201,.92)' : 'rgba(255,107,87,.92)';
+    x.beginPath(); x.roundRect ? x.roundRect(12, 12, tw + 24, 36, 18) : x.rect(12, 12, tw + 24, 36); x.fill();
+    x.fillStyle = nm ? '#062228' : '#f4efe4'; x.fillText(txt, 24, 36);
+    x.textAlign = 'center';
+    if (nm && !ok) { const li = g.lanes.indexOf(nm); if (li >= 0) { x.fillStyle = 'rgba(255,107,87,.22)'; x.fillRect(left + li * lw + 2, hitY + 6, lw - 4, 62); } }
+  }
   // judgement pop
   if (g.pop && !g.over && ac.currentTime - g.pop.at < 0.7) {
     const a = 1 - (ac.currentTime - g.pop.at) / 0.7;
     x.globalAlpha = a;
-    x.fillStyle = {perfect: '#3fd0c9', good: '#f1d9a7', wrong: '#ff6b57', miss: '#ff6b57'}[g.pop.res];
+    x.fillStyle = {perfect: '#3fd0c9', good: '#f1d9a7', wrong: '#ff6b57', miss: '#ff6b57', extra: '#ff9a7a'}[g.pop.res];
     x.font = '800 32px Vazirmatn, system-ui, sans-serif';
     x.fillText(g.pop.text, W / 2, hitY - 110 - (1 - a) * 18);
     x.globalAlpha = 1;
@@ -987,13 +1033,13 @@ function drawGame() {
     const c = g.counts, tot = g.notes.length || 1, acc = Math.round((c.perfect + c.good * 0.5) / tot * 100);
     x.fillStyle = 'rgba(6,34,40,.88)'; x.fillRect(0, 0, W, H);
     x.fillStyle = '#f1d9a7'; x.font = '600 18px Vazirmatn, system-ui, sans-serif';
-    x.fillText(g.stopped ? 'Stopped early' : g.newBest ? 'New best score!' : 'Song complete', W / 2, H * 0.22);
-    x.fillStyle = '#f4efe4'; x.font = '800 60px Vazirmatn, system-ui, sans-serif'; x.fillText(g.score.toLocaleString(), W / 2, H * 0.22 + 66);
+    x.fillText(g.stopped ? 'Stopped early' : g.newBest ? 'New best score!' : 'Song complete', W / 2, H * 0.2);
+    x.fillStyle = '#f4efe4'; x.font = '800 60px Vazirmatn, system-ui, sans-serif'; x.fillText(g.score.toLocaleString(), W / 2, H * 0.2 + 64);
     x.font = '600 19px Vazirmatn, system-ui, sans-serif';
-    const rows = [[`Perfect ${c.perfect}`, '#3fd0c9'], [`Good ${c.good}`, '#f1d9a7'], [`Wrong chord ${c.wrong}`, '#ff6b57'], [`Miss ${c.miss}`, '#ff6b57']];
-    rows.forEach(([t, col], i) => { x.fillStyle = col; x.fillText(t, W / 2, H * 0.22 + 112 + i * 28); });
+    const rows = [[`Perfect ${c.perfect}`, '#3fd0c9'], [`Good ${c.good}`, '#f1d9a7'], [`Wrong chord ${c.wrong}`, '#ff6b57'], [`Miss ${c.miss}`, '#ff6b57'], [`Extra ${S.gInput === 'mic' ? 'strums' : 'taps'} ${c.extra}`, '#ff9a7a']];
+    rows.forEach(([t, col], i) => { x.fillStyle = col; x.fillText(t, W / 2, H * 0.2 + 108 + i * 27); });
     x.fillStyle = '#a9c9cc'; x.font = '17px Vazirmatn, system-ui, sans-serif';
-    x.fillText(`Accuracy ${acc}% · Longest combo ${g.maxCombo}`, W / 2, H * 0.22 + 236);
+    x.fillText(`Accuracy ${acc}% · Longest combo ${g.maxCombo}`, W / 2, H * 0.2 + 258);
   }
 }
 const gameRO = new ResizeObserver(() => { if (!(game && !game.over && playing)) drawGame(); });
