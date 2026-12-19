@@ -146,12 +146,13 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
     <p id="gMsg" role="status"></p>
     <div class="row">
       <button id="gStart">Start game</button>
+      <button id="gDemo">Watch demo</button>
       <label>Play with<select id="gInput"><option value="tap">Taps (screen or keys)</option><option value="mic">My guitar (microphone)</option></select></label>
       <label>Length<select id="gLen"><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option></select></label>
       <label>Notes<select id="gDiff"><option value="easy">Easy: bass and down only</option><option value="full">Full strum pattern</option></select></label>
       <button id="gGuide" class="on-tog" aria-pressed="false">Guide guitar</button>
     </div>
-    <p class="hint">Notes fall in the lane of the chord to play, and the shape says how: circle = bass, ▼ = down strum, ▲ = up strum, × = chuck. With the microphone, a badge shows the chord it hears, and wrong chords or extra strums are marked in red. Hit notes as they cross the line: tap the lane (or press F / J, Space for any lane), or strum your guitar with headphones on. A 6/8 Bandari drum groove plays along. It uses your tempo, strum pattern and chord progression above.</p>
+    <p class="hint">Watch demo plays the Bandari 6/8 (Shad) pattern on guitar by itself so you can hear and see how it goes. Notes fall in the lane of the chord to play, and the shape says how: circle = bass, ▼ = down strum, ▲ = up strum, × = chuck. With the microphone, a badge shows the chord it hears, and wrong chords or extra strums are marked in red. Hit notes as they cross the line: tap the lane (or press F / J, Space for any lane), or strum your guitar with headphones on. A 6/8 Bandari drum groove plays along. It uses your tempo, strum pattern and chord progression above.</p>
   </section>
 
   <div class="grid">
@@ -275,7 +276,7 @@ function accentOf(i) { return i === 0 || (S.beats % 3 === 0 && S.beats > 3 && i 
 let ac, out, voices = [], bufs = new Map(), gScale = 1;
 // Tiny silent WAV looped in an <audio> element: on iPhone this moves the page to the
 // "playback" audio session so Web Audio is heard even with the silent switch on.
-let keepAlive;
+let keepAlive, wantMic = false;
 function silentWav() {
   const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -283,7 +284,7 @@ function silentWav() {
   return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
 }
 function unlock() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  try { if (navigator.audioSession) navigator.audioSession.type = listening || wantMic ? 'play-and-record' : 'playback'; } catch (e) {}
   try {
     if (!keepAlive) { keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); }
     const pr = keepAlive.play(); if (pr) pr.catch(() => {});
@@ -412,8 +413,8 @@ function schedule() {
     beatHist.push({t: nextT, bar: barI, act: count ? 'C' : (S.pattern[beatI] || '-'), chord: nm});
     if (beatHist.length > 64) beatHist.shift();
     if (!count && (S.drum || game)) { const k = drumPat()[beatI]; if (k) drum(k, nextT, beatI === 0); }
-    gScale = game ? 0.45 : 1;
-    if (count || (listening && S.clickOnly) || (game && !S.gGuide)) click(nextT, beatI === 0);
+    gScale = game && !game.demo ? 0.45 : 1;
+    if (count || (listening && S.clickOnly) || (game && !S.gGuide && !game.demo)) click(nextT, beatI === 0);
     else {
       const name = S.prog[barI % S.prog.length], act = S.pattern[beatI] || '-';
       if (name !== lastChord && act !== '-') { for (let s = 0; s < 6; s++) damp(s, nextT); lastChord = name; }
@@ -754,11 +755,25 @@ async function startListen() {
   lmsg('');
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { blocked(); return; }
   // Ask for the mic first, straight from the tap, before anything else can delay it.
-  const ask = navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}});
+  // iPhone: a page in "playback" audio mode may not record (InvalidStateError), so switch to play-and-record first
+  wantMic = true;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+  const cons = {audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}};
+  const ask = navigator.mediaDevices.getUserMedia(cons);
   let unl;
   try { unl = unlock(); } catch (e) {}
   try { mic = await ask; }
-  catch (e) { blocked(e); return; }
+  catch (e) {
+    if (e && (e.name === 'InvalidStateError' || e.name === 'AbortError' || e.name === 'NotReadableError')) {
+      // retry once with the audio session released and plain constraints
+      try { if (keepAlive) keepAlive.pause(); } catch (x) {}
+      try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (x) {}
+      try { if (ac && ac.state === 'running') await ac.suspend(); } catch (x) {}
+      try { mic = await navigator.mediaDevices.getUserMedia({audio: true}); }
+      catch (e2) { wantMic = false; blocked(e2); return; }
+      try { await ac.resume(); } catch (x) {}
+    } else { wantMic = false; blocked(e); return; }
+  }
   try { await Promise.race([unl, new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
   const src = ac.createMediaStreamSource(mic), hpf = ac.createBiquadFilter(), proc = ac.createScriptProcessor(512, 1, 1), sink = ac.createGain();
   hpf.type = 'highpass'; hpf.frequency.value = 70;
@@ -774,7 +789,7 @@ async function startListen() {
   if (!playing) lmsg('Listening. Start the metronome to check your timing; chords are named either way.');
 }
 function stopListen() {
-  listening = false; calib = null;
+  listening = false; wantMic = false; calib = null;
   clearInterval(chordTimer);
   if (mic) mic.getTracks().forEach(t => t.stop());
   micNodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
@@ -907,8 +922,9 @@ function buildNotes(t0, bars) {
   }
   return {lanes, notes};
 }
+let demoNext = null;
 function newGame(t0) {
-  game = {...buildNotes(t0, S.gLen), t0, beat: 60 / S.bpm, bars: S.gLen, score: 0, combo: 0, maxCombo: 0,
+  game = {demo: !!demoNext, restore: demoNext,...buildNotes(t0, S.gLen), t0, beat: 60 / S.bpm, bars: S.gLen, score: 0, combo: 0, maxCombo: 0,
     counts: {perfect: 0, good: 0, wrong: 0, miss: 0, extra: 0}, pop: null, flash: [], marks: [], heard: null, over: false, ending: false, stopped: false};
   $('gMsg').textContent = '';
   renderGameHud();
@@ -927,7 +943,7 @@ function judge(n, res, d) {
   renderGameHud();
 }
 function gameHit(t, lane, fromMic) {
-  if (!game || game.over || t < game.t0 - 0.5) return;
+  if (!game || game.over || game.demo || t < game.t0 - 0.5) return;
   let best = null, bs = 1e9;
   for (const n of game.notes) {
     if (n.res) continue;
@@ -978,13 +994,16 @@ function gameTap(lane) {
 }
 function gameTick() {
   const now = ac.currentTime - outLat(), grace = WIN + (S.gInput === 'mic' ? 0.25 : 0.04);
-  for (const n of game.notes) if (!n.res && now - n.t > grace) judge(n, 'miss', 0);
+  if (game.demo) {
+    for (const n of game.notes) if (!n.res && now >= n.t) { game.flash[n.lane] = ac.currentTime; judge(n, 'perfect', 0); }
+  } else for (const n of game.notes) if (!n.res && now - n.t > grace) judge(n, 'miss', 0);
   if (game.ending && ac.currentTime > game.endT + grace) stop();
 }
 function finishGame() {
   game.over = true;
   game.stopped = game.notes.some(n => !n.res);
-  game.newBest = !game.stopped && game.score > S.best;
+  game.newBest = !game.demo && !game.stopped && game.score > S.best;
+  if (game.restore) { const g = game; applySpec(g.restore); game = g; }
   if (game.newBest) { S.best = game.score; save(); }
   renderGameHud(); drawGame();
 }
@@ -994,7 +1013,8 @@ function renderGameHud() {
   $('gCombo').textContent = g && !g.over ? g.combo + (mult() > 1 ? ' ×' + mult() : '') : g ? 'best ' + g.maxCombo : '0';
   $('gBest').textContent = S.best.toLocaleString();
   const on = g && !g.over && playing;
-  $('gStart').textContent = on ? 'Stop game' : g && g.over ? 'Play again' : 'Start game';
+  $('gStart').textContent = on ? (g.demo ? 'Stop demo' : 'Stop game') : g && g.over ? 'Play again' : 'Start game';
+  $('gDemo').hidden = !!on;
   $('gStart').classList.toggle('on', !!on);
 }
 function noteShape(x, act, cx, y, sz, col) {
@@ -1065,7 +1085,13 @@ function drawGame() {
     x.globalAlpha = 1;
   }
   // what the mic hears right now
-  if (!g.preview && !g.over && S.gInput === 'mic' && now >= g.t0 - g.beat * S.beats) {
+  if (g.demo && !g.over) {
+    x.font = '700 17px Vazirmatn, system-ui, sans-serif'; x.textAlign = 'left';
+    const t = 'Demo · Bandari 6/8 (Shad)', tw = x.measureText(t).width;
+    x.fillStyle = 'rgba(241,217,167,.92)'; x.beginPath(); x.roundRect ? x.roundRect(12, 12, tw + 24, 36, 18) : x.rect(12, 12, tw + 24, 36); x.fill();
+    x.fillStyle = '#062228'; x.fillText(t, 24, 36); x.textAlign = 'center';
+  }
+  if (!g.preview && !g.over && !g.demo && S.gInput === 'mic' && now >= g.t0 - g.beat * S.beats) {
     const h = g.heard && ac.currentTime - g.heard.at < 0.45 ? g.heard.r : null, exp = expectedAt(now);
     const nm = h && h.name, ok = nm === exp;
     const txt = !h ? 'Hearing: –' : !nm ? 'Hearing: not sure' : ok ? 'Hearing ' + nm + ' ✓' : 'Hearing ' + nm + ' ✗  play ' + exp;
@@ -1102,7 +1128,7 @@ function drawGame() {
     const c = g.counts, tot = g.notes.length || 1, acc = Math.round((c.perfect + c.good * 0.5) / tot * 100);
     x.fillStyle = 'rgba(6,34,40,.88)'; x.fillRect(0, 0, W, H);
     x.fillStyle = '#f1d9a7'; x.font = '600 18px Vazirmatn, system-ui, sans-serif';
-    x.fillText(g.stopped ? 'Stopped early' : g.newBest ? 'New best score!' : 'Song complete', W / 2, H * 0.2);
+    x.fillText(g.demo ? 'Demo: this is how a perfect run sounds' : g.stopped ? 'Stopped early' : g.newBest ? 'New best score!' : 'Song complete', W / 2, H * 0.2);
     x.fillStyle = '#f4efe4'; x.font = '800 60px Vazirmatn, system-ui, sans-serif'; x.fillText(g.score.toLocaleString(), W / 2, H * 0.2 + 64);
     x.font = '600 19px Vazirmatn, system-ui, sans-serif';
     const rows = [[`Perfect ${c.perfect}`, '#3fd0c9'], [`Good ${c.good}`, '#f1d9a7'], [`Wrong chord ${c.wrong}`, '#ff6b57'], [`Miss ${c.miss}`, '#ff6b57'], [`Extra ${S.gInput === 'mic' ? 'strums' : 'taps'} ${c.extra}`, '#ff9a7a']];
@@ -1129,6 +1155,19 @@ $('gStart').onclick = async () => {
   if (playing) stop();
   $('gStart').blur();
   await start(true);
+  renderGameHud();
+};
+// Demo: the game plays itself with the Bandari 6/8 (Shad) preset on guitar, then your own settings come back
+$('gDemo').onclick = async () => {
+  if (playing) stop();
+  const keep = {beats: S.beats, unit: S.unit, bpm: S.bpm, pattern: [...S.pattern], vel: S.vel ? [...S.vel] : null};
+  game = null;
+  applySpec(SHAD);
+  demoNext = keep;
+  $('gDemo').blur();
+  await start(true);
+  demoNext = null;
+  if (!game || !game.demo) applySpec(keep);
   renderGameHud();
 };
 $('gInput').onchange = e => { S.gInput = e.target.value; save(); };
