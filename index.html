@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bandari chord metronome</title>
-<meta name="claude:search" content="A metronome that strums real guitar chords on each beat instead of beeping, defaulting to a 6/8 Bandari groove with A minor and E major. Set the tempo and beats per bar, choose what each beat plays (bass, down strum, up strum, muted chuck or rest) and build a bar-by-bar chord progression. Deep sea-teal stage with a large chord name, fingering diagram and glowing beat circles. A listening panel names the chord it hears from the microphone or a recording and shows whether each strum is on the beat, ahead or behind. Also known as a chord backing track, strum trainer or guitar practice metronome.">
+<meta name="claude:search" content="A metronome that strums real guitar chords on each beat instead of beeping, defaulting to a 6/8 Bandari groove with A minor and E major. Set the tempo and beats per bar, choose what each beat plays (bass, down strum, up strum, muted chuck or rest) and build a bar-by-bar chord progression. Deep sea-teal stage with a large chord name, fingering diagram and glowing beat circles. A play-along rhythm game drops chord notes down lanes toward a hit line, scored by taps or by strumming into the microphone, over a 6/8 Bandari drum groove. A listening panel names the chord it hears from the microphone or a recording and shows whether each strum is on the beat, ahead or behind. Also known as a chord backing track, strum trainer or guitar practice metronome.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
@@ -70,6 +70,15 @@ main{max-width:1240px;margin:0 auto;padding:14px max(4vw,16px) 40px;display:grid
 #hist i{position:absolute;left:0;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:var(--sea)}
 #hist .ahead i{background:var(--sand)}#hist .behind i{background:var(--coral)}
 @media(prefers-reduced-motion:reduce){#needle{transition:none}}
+.game{background:var(--deep);border-radius:22px;padding:clamp(14px,3vw,26px);display:grid;gap:12px}
+.ghead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 18px}
+.game h2{font-size:24px}
+.hud{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mute)}
+.hud b{color:var(--ink);font-size:22px;margin-inline-start:4px}
+#gCanvas{display:block;width:100%;height:clamp(340px,58vh,560px);border-radius:16px;background:#062228;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#gStart{background:var(--coral);border-color:var(--coral);color:#2a0d08;font-weight:800;font-size:18px;min-width:150px}
+#gStart.on{background:var(--sand);border-color:var(--sand)}
+#gMsg{margin:0;color:var(--sand);font-weight:600}#gMsg:empty{display:none}
 .hint{color:var(--mute);font-size:14px;margin:0}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #play{min-width:150px;font-size:20px;font-weight:800;background:var(--coral);border-color:var(--coral);color:#2a0d08;min-height:56px;border-radius:16px}
@@ -117,9 +126,27 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
     <button id="tap">Tap tempo</button>
     <button id="clickTog" class="on-tog" aria-pressed="true">Click under chords</button>
     <button id="countTog" class="on-tog" aria-pressed="false">Count-in bar</button>
+    <button id="drumTog" class="on-tog" aria-pressed="false">Bandari drum</button>
     <p id="status" role="status" hidden></p>
     <p class="hint">Space starts and stops. Tap a beat circle to change what it plays. No sound on iPhone? Check the volume and turn off silent mode.</p>
   </div>
+
+  <section class="game" id="gameBox">
+    <div class="ghead">
+      <h2>Play-along game</h2>
+      <div class="hud"><span>Score <b id="gScore">0</b></span><span>Combo <b id="gCombo">0</b></span><span>Best <b id="gBest">0</b></span></div>
+    </div>
+    <canvas id="gCanvas" role="img" aria-label="Note highway: chord notes fall toward the hit line"></canvas>
+    <p id="gMsg" role="status"></p>
+    <div class="row">
+      <button id="gStart">Start game</button>
+      <label>Play with<select id="gInput"><option value="tap">Taps (screen or keys)</option><option value="mic">My guitar (microphone)</option></select></label>
+      <label>Length<select id="gLen"><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option></select></label>
+      <label>Notes<select id="gDiff"><option value="easy">Easy: bass and down only</option><option value="full">Full strum pattern</option></select></label>
+      <button id="gGuide" class="on-tog" aria-pressed="false">Guide guitar</button>
+    </div>
+    <p class="hint">Notes fall in the lane of the chord to play, and the shape says how: circle = bass, ▼ = down strum, ▲ = up strum, × = chuck. Hit them as they cross the line: tap the lane (or press F / J, Space for any lane), or strum your guitar with headphones on. A 6/8 Bandari drum groove plays along. It uses your tempo, strum pattern and chord progression above.</p>
+  </section>
 
   <div class="grid">
     <section>
@@ -206,7 +233,7 @@ const PRESETS = {
 };
 function gen(n) { return Array.from({length: n}, (_, i) => i === 0 ? 'B' : i % 2 ? 'D' : 'U'); }
 
-const DEF = {bpm: 150, beats: 6, unit: 8, pattern: ['B','D','U','B','D','U'], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false};
+const DEF = {bpm: 150, beats: 6, unit: 8, pattern: ['B','D','U','B','D','U'], prog: ['Am','Am','E','Am'], vol: 80, click: true, countIn: false, lat: null, sens: 55, clickOnly: false, drum: false, gLen: 8, gDiff: 'full', gInput: 'tap', gGuide: false, best: 0};
 let S = {...DEF};
 const KEY = 'bandari-chord-metronome-v1';
 const $ = id => document.getElementById(id);
@@ -229,7 +256,7 @@ function fitPattern() {
 function accentOf(i) { return i === 0 || (S.beats % 3 === 0 && S.beats > 3 && i % 3 === 0); }
 
 /* ---------- audio ---------- */
-let ac, out, voices = [], bufs = new Map();
+let ac, out, voices = [], bufs = new Map(), gScale = 1;
 // Tiny silent WAV looped in an <audio> element: on iPhone this moves the page to the
 // "playback" audio session so Web Audio is heard even with the silent switch on.
 let keepAlive;
@@ -290,7 +317,7 @@ function note(s, midi, t, vel, dur) {
   damp(s, t);
   const p = pluck(midi), src = ac.createBufferSource(), g = ac.createGain();
   src.buffer = p.buf; src.playbackRate.value = p.rate;
-  g.gain.value = vel;
+  g.gain.value = vel * gScale;
   let node = g;
   if (ac.createStereoPanner) { const pan = ac.createStereoPanner(); pan.pan.value = (s - 2.5) * 0.08; g.connect(pan); node = pan; }
   src.connect(g); node.connect(out);
@@ -312,6 +339,31 @@ function click(t, acc) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
   o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.05);
 }
+function burst(t, f, vel, len, q) {
+  const n = Math.floor(ac.sampleRate * len), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 4;
+  const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q || 1.2; g.gain.value = vel;
+  src.connect(bp); bp.connect(g); g.connect(out); src.start(t);
+}
+function tone(t, type, f0, f1, vel, len) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len * 0.4);
+  g.gain.setValueAtTime(vel, t); g.gain.exponentialRampToValueAtTime(0.0005, t + len);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + len + 0.02);
+}
+// 6/8 Bandari-style drum: deep "dum" on 1 and 4, bright "tak" between, hand clap to close the bar
+function drumPat() {
+  const n = S.beats;
+  if (n === 6) return ['dum', '', 'tak', 'dum', 'tak', 'clap'];
+  if (n === 3) return ['dum', 'tak', 'clap'];
+  return Array.from({length: n}, (_, i) => i === 0 ? 'dum' : i === n - 1 && n > 2 ? 'clap' : i % 2 ? 'tak' : (n % 3 === 0 && i % 3 === 0) ? 'dum' : '');
+}
+function drum(k, t, acc) {
+  if (k === 'dum') { tone(t, 'sine', 130, 52, acc ? 0.9 : 0.7, 0.42); burst(t, 900, 0.12, 0.03); }
+  else if (k === 'tak') { tone(t, 'triangle', 480, 320, 0.28, 0.1); burst(t, 3200, 0.32, 0.05); }
+  else if (k === 'clap') { for (let i = 0; i < 3; i++) burst(t + i * 0.011, 1500, 0.4, i === 2 ? 0.16 : 0.02, 1.5); }
+}
 function playBeat(act, name, t, acc) {
   const c = CHORDS[name], beat = 60 / S.bpm;
   const strings = c.frets.map((f, s) => f < 0 ? null : {s, m: OPEN[s] + f}).filter(Boolean);
@@ -331,15 +383,21 @@ function playBeat(act, name, t, acc) {
 }
 
 /* ---------- scheduler ---------- */
-let beatHist = [], listening = false;
+let beatHist = [], listening = false, game = null, absBar = 0;
 let playing = false, nextT = 0, beatI = 0, barI = 0, timer = null, lastChord = null, queue = [], cur = {beat: -1, bar: 0, count: false};
 function schedule() {
   while (nextT < ac.currentTime + 0.12) {
+    if (game && !game.over && absBar >= game.bars) {
+      if (!game.ending) { game.ending = true; game.endT = nextT + 0.5; }
+      return;
+    }
     const count = barI < 0, acc = accentOf(beatI);
     const nm = count ? null : S.prog[barI % S.prog.length];
     beatHist.push({t: nextT, bar: barI, act: count ? 'C' : (S.pattern[beatI] || '-'), chord: nm});
     if (beatHist.length > 64) beatHist.shift();
-    if (count || (listening && S.clickOnly)) click(nextT, beatI === 0);
+    if (!count && (S.drum || game)) { const k = drumPat()[beatI]; if (k) drum(k, nextT, beatI === 0); }
+    gScale = game ? 0.45 : 1;
+    if (count || (listening && S.clickOnly) || (game && !S.gGuide)) click(nextT, beatI === 0);
     else {
       const name = S.prog[barI % S.prog.length], act = S.pattern[beatI] || '-';
       if (name !== lastChord && act !== '-') { for (let s = 0; s < 6; s++) damp(s, nextT); lastChord = name; }
@@ -348,18 +406,20 @@ function schedule() {
     }
     queue.push({t: nextT, beat: beatI, bar: barI});
     nextT += 60 / S.bpm;
-    if (++beatI >= S.beats) { beatI = 0; barI = barI < 0 ? 0 : (barI + 1) % S.prog.length; }
+    if (++beatI >= S.beats) { beatI = 0; if (barI >= 0) absBar++; barI = barI < 0 ? 0 : (barI + 1) % S.prog.length; }
   }
 }
-async function start() {
+async function start(isGame) {
+  if (!isGame) { game = null; drawGame(); }
   let p;
   try { p = unlock(); } catch (e) { status('This browser could not start audio.'); return; }
   playing = true; renderPlay(); status('');
   try { await Promise.race([p, new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
   if (!playing) return;
   if (ac.state !== 'running') { playing = false; renderPlay(); status('Audio is blocked here. Tap Play again; if it stays silent, open the page in its own browser tab.'); return; }
-  playing = true; beatI = 0; barI = S.countIn ? -1 : 0; lastChord = null; queue = [];
+  playing = true; beatI = 0; barI = S.countIn || isGame ? -1 : 0; lastChord = null; queue = []; absBar = 0;
   nextT = ac.currentTime + 0.08;
+  if (isGame) newGame(nextT + S.beats * 60 / S.bpm);
   schedule();
   timer = setInterval(schedule, 25);
   requestAnimationFrame(frame);
@@ -367,6 +427,7 @@ async function start() {
 }
 function stop() {
   playing = false; clearInterval(timer);
+  if (game && !game.over) finishGame();
   if (keepAlive) keepAlive.pause();
   if (ac) for (let s = 0; s < 6; s++) damp(s, ac.currentTime);
   queue = []; cur = {beat: -1, bar: cur.bar, count: false};
@@ -383,6 +444,7 @@ function frame() {
     moved = true;
   }
   if (moved) highlight();
+  if (game && !game.over) { gameTick(); if (!playing) return; drawGame(); }
   requestAnimationFrame(frame);
 }
 
@@ -432,15 +494,19 @@ function renderControls() {
   $('beatsN').value = S.beats; $('unit').value = S.unit; $('vol').value = S.vol;
   $('clickTog').setAttribute('aria-pressed', S.click);
   $('countTog').setAttribute('aria-pressed', S.countIn);
+  $('drumTog').setAttribute('aria-pressed', S.drum);
+  $('gGuide').setAttribute('aria-pressed', S.gGuide);
+  $('gInput').value = S.gInput; $('gLen').value = S.gLen; $('gDiff').value = S.gDiff;
+  $('gBest').textContent = S.best.toLocaleString();
   $('muteTog').setAttribute('aria-pressed', S.clickOnly);
   $('sens').value = S.sens;
   const feel = S.unit == 8 && S.beats % 3 === 0 ? ` · ♩. = ${Math.round(S.bpm / 3)}` : '';
   $('bpmNote').textContent = (S.unit == 8 ? '♪' : '♩') + ' per minute' + feel;
 }
-function renderAll() { renderControls(); renderStage(); renderBeats(); renderProg(); }
+function renderAll() { renderControls(); renderStage(); renderBeats(); renderProg(); if (!game) drawGame(); }
 
 /* ---------- events ---------- */
-function setBpm(v) { S.bpm = Math.max(30, Math.min(300, Math.round(+v) || S.bpm)); renderControls(); save(); }
+function setBpm(v) { if (game && !game.over && playing) return; S.bpm = Math.max(30, Math.min(300, Math.round(+v) || S.bpm)); renderControls(); save(); }
 $('play').onclick = () => playing ? stop() : start();
 $('bpmDown').onclick = () => setBpm(S.bpm - 2);
 $('bpmUp').onclick = () => setBpm(S.bpm + 2);
@@ -448,6 +514,7 @@ $('bpm').onchange = e => setBpm(e.target.value);
 $('bpmRange').oninput = e => setBpm(e.target.value);
 $('vol').oninput = e => { S.vol = +e.target.value; setVol(); save(); };
 $('clickTog').onclick = () => { S.click = !S.click; renderControls(); save(); };
+$('drumTog').onclick = () => { S.drum = !S.drum; renderControls(); save(); };
 $('countTog').onclick = () => { S.countIn = !S.countIn; renderControls(); save(); };
 $('beatsN').onchange = e => {
   const n = Math.max(1, Math.min(16, Math.round(+e.target.value) || 6));
@@ -460,7 +527,7 @@ $('unit').onchange = e => { S.unit = +e.target.value; renderControls(); save(); 
 $('beats').onclick = e => {
   const b = e.target.closest('.beat'); if (!b) return;
   const i = +b.dataset.i; S.pattern[i] = ACTS[(ACTS.indexOf(S.pattern[i]) + 1) % ACTS.length];
-  renderBeats(); save();
+  renderBeats(); if (!game) drawGame(); save();
 };
 $('presets').innerHTML = Object.keys(PRESETS).map(k => `<button data-p="${k}">${k}</button>`).join('');
 $('presets').onclick = e => { const k = e.target.dataset.p; if (!k) return; S.pattern = PRESETS[k](S.beats); renderBeats(); save(); };
@@ -480,9 +547,23 @@ $('tap').onclick = () => {
   if (taps.length > 1) setBpm(60000 * (taps.length - 1) / (now - taps[0]));
 };
 addEventListener('keydown', e => {
+  if (game && !game.over && playing) {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(), L = game.lanes.length;
+    let lane;
+    if (e.code === 'Space') lane = null;
+    else if (k === 'f' || k === 'arrowleft') lane = 0;
+    else if (k === 'j' || k === 'arrowright') lane = L - 1;
+    else if (/^[1-9]$/.test(k) && +k <= L) lane = +k - 1;
+    else if (k === 'escape') { e.preventDefault(); stop(); return; }
+    else return;
+    e.preventDefault();
+    if (!e.repeat) gameTap(lane);
+    return;
+  }
   if (e.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
   e.preventDefault(); playing ? stop() : start();
-});
+}, true);
 
 /* ---------- listening: chord + timing ---------- */
 const PCS = Object.fromEntries(Object.entries(CHORDS).map(([k, c]) => {
@@ -637,6 +718,11 @@ function renderListenBtn() {
   $('micBtn').classList.toggle('on', listening);
 }
 const fbuf = new Float32Array(4096), tbuf = new Float32Array(8192);
+function readChord() {
+  if (!an) return null;
+  an.getFloatFrequencyData(fbuf);
+  return matchChord(chroma(Array.from(fbuf, db => 10 ** (db / 20)), ac.sampleRate / 8192));
+}
 function liveChord() {
   if (!an) return;
   an.getFloatTimeDomainData(tbuf);
@@ -669,6 +755,7 @@ function liveHit(tm) {
     return;
   }
   const lat = S.lat ?? ((ac.outputLatency || ac.baseLatency || 0.01) + 0.03);
+  if (game && !game.over) { gameHit(tm - lat, null, true); return; }
   const t = tm - lat, b = nearestBeat(t);
   if (!b) return;
   const d = t - b.t;
@@ -734,7 +821,207 @@ function analyse(buf, fname) {
   showChord(lastM, null);
 }
 
-const boot = d => { load(d); renderAll(); window.claude?.hot?.snapshot?.(() => S); };
+/* ---------- play-along game ---------- */
+const LANE_COL = ['#3fd0c9', '#f1d9a7', '#ff6b57', '#9cb6ff', '#c7a0ff', '#8be08b'];
+const WIN = 0.11, PERFECT = 0.045;
+function lanesOf() { const l = []; S.prog.forEach(c => { if (!l.includes(c)) l.push(c); }); return l; }
+function buildNotes(t0, bars) {
+  const lanes = lanesOf(), beat = 60 / S.bpm, notes = [];
+  for (let b = 0; b < bars; b++) {
+    const chord = S.prog[b % S.prog.length];
+    S.pattern.forEach((act, i) => {
+      if (act === '-' || (S.gDiff === 'easy' && (act === 'U' || act === 'X'))) return;
+      notes.push({t: t0 + (b * S.beats + i) * beat, lane: lanes.indexOf(chord), chord, act, res: null, pts: 0});
+    });
+  }
+  return {lanes, notes};
+}
+function newGame(t0) {
+  game = {...buildNotes(t0, S.gLen), t0, beat: 60 / S.bpm, bars: S.gLen, score: 0, combo: 0, maxCombo: 0,
+    counts: {perfect: 0, good: 0, wrong: 0, miss: 0}, pop: null, flash: [], over: false, ending: false, stopped: false};
+  $('gMsg').textContent = '';
+  renderGameHud();
+}
+const outLat = () => ac ? (ac.outputLatency || ac.baseLatency || 0) : 0;
+const mult = () => 1 + Math.min(3, Math.floor(game.combo / 8));
+function judge(n, res, d) {
+  n.res = res; n.d = d;
+  if (res === 'perfect' || res === 'good') {
+    n.pts = (res === 'perfect' ? 100 : 50) * mult();
+    game.score += n.pts; game.combo++; game.maxCombo = Math.max(game.maxCombo, game.combo);
+  } else game.combo = 0;
+  game.counts[res]++;
+  const text = {perfect: 'Perfect', good: d < 0 ? 'Good · early' : 'Good · late', wrong: 'Wrong chord', miss: 'Miss'}[res];
+  game.pop = {text, res, at: ac.currentTime};
+  renderGameHud();
+}
+function gameHit(t, lane, fromMic) {
+  if (!game || game.over || t < game.t0 - 0.5) return;
+  let best = null, bs = 1e9;
+  for (const n of game.notes) {
+    if (n.res) continue;
+    const d = Math.abs(t - n.t);
+    if (d > WIN) continue;
+    const sc = d + (lane != null && n.lane !== lane ? 0.06 : 0);
+    if (sc < bs) { bs = sc; best = n; }
+  }
+  if (!best) return;
+  const d = t - best.t;
+  if (lane != null && best.lane !== lane) { judge(best, 'wrong', d); return; }
+  judge(best, Math.abs(d) <= PERFECT ? 'perfect' : 'good', d);
+  if (fromMic) setTimeout(() => {
+    const r = readChord();
+    if (r && r.name && r.name !== best.chord && (best.res === 'perfect' || best.res === 'good')) {
+      game.score -= best.pts; game.counts[best.res]--; game.counts.wrong++; best.res = 'wrong'; best.pts = 0; game.combo = 0;
+      game.pop = {text: 'Wrong chord: heard ' + r.name, res: 'wrong', at: ac.currentTime};
+      renderGameHud();
+    }
+  }, 110);
+}
+function gameTap(lane) {
+  if (!game || game.over || !ac) return;
+  const now = ac.currentTime;
+  if (lane == null) game.lanes.forEach((_, i) => game.flash[i] = now); else game.flash[lane] = now;
+  gameHit(now - outLat(), lane, false);
+}
+function gameTick() {
+  const now = ac.currentTime - outLat(), grace = WIN + (S.gInput === 'mic' ? 0.25 : 0.04);
+  for (const n of game.notes) if (!n.res && now - n.t > grace) judge(n, 'miss', 0);
+  if (game.ending && ac.currentTime > game.endT + grace) stop();
+}
+function finishGame() {
+  game.over = true;
+  game.stopped = game.notes.some(n => !n.res);
+  game.newBest = !game.stopped && game.score > S.best;
+  if (game.newBest) { S.best = game.score; save(); }
+  renderGameHud(); drawGame();
+}
+function renderGameHud() {
+  const g = game;
+  $('gScore').textContent = g ? g.score.toLocaleString() : '0';
+  $('gCombo').textContent = g && !g.over ? g.combo + (mult() > 1 ? ' ×' + mult() : '') : g ? 'best ' + g.maxCombo : '0';
+  $('gBest').textContent = S.best.toLocaleString();
+  const on = g && !g.over && playing;
+  $('gStart').textContent = on ? 'Stop game' : g && g.over ? 'Play again' : 'Start game';
+  $('gStart').classList.toggle('on', !!on);
+}
+function noteShape(x, act, cx, y, sz, col) {
+  x.fillStyle = col; x.strokeStyle = '#062228'; x.lineWidth = 3;
+  x.beginPath();
+  if (act === 'B') { x.arc(cx, y, sz * 1.1, 0, 7); x.fill(); x.stroke(); }
+  else if (act === 'D') { x.moveTo(cx - sz * 1.5, y - sz * 0.7); x.lineTo(cx + sz * 1.5, y - sz * 0.7); x.lineTo(cx, y + sz * 0.85); x.closePath(); x.fill(); x.stroke(); }
+  else if (act === 'U') { x.moveTo(cx - sz * 1.05, y + sz * 0.6); x.lineTo(cx + sz * 1.05, y + sz * 0.6); x.lineTo(cx, y - sz * 0.7); x.closePath(); x.fill(); x.stroke(); }
+  else { x.strokeStyle = col; x.lineWidth = 7; x.lineCap = 'round'; const k = sz * 0.75; x.moveTo(cx - k, y - k); x.lineTo(cx + k, y + k); x.moveTo(cx + k, y - k); x.lineTo(cx - k, y + k); x.stroke(); }
+}
+function drawGame() {
+  const cv = $('gCanvas'), W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const x = cv.getContext('2d');
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.clearRect(0, 0, W, H);
+  // preview: a frozen moment of the first bars so the board never looks empty
+  const g = game || {...buildNotes(0.9, 2), t0: 0.9, beat: 60 / S.bpm, preview: true, flash: []};
+  const L = g.lanes.length, lw = Math.min(170, (W - 32) / L), left = (W - lw * L) / 2, hitY = H - 78;
+  const now = g.preview ? 0 : g.over ? g.endT || ac.currentTime : ac.currentTime - outLat();
+  const lead = Math.max(1.6, Math.min(2.6, g.beat * 6)), sc = (hitY - 8) / lead;
+  const sea = x.createLinearGradient(0, 0, 0, H);
+  sea.addColorStop(0, '#062228'); sea.addColorStop(1, '#0b4552');
+  x.fillStyle = sea; x.fillRect(0, 0, W, H);
+  g.lanes.forEach((c, i) => {
+    x.fillStyle = i % 2 ? '#0c3f4a' : '#0f4a57';
+    x.fillRect(left + i * lw + 2, 0, lw - 4, H);
+    const f = g.flash[i] != null && ac ? 1 - (ac.currentTime - g.flash[i]) / 0.18 : 0;
+    if (f > 0) { x.fillStyle = `rgba(241,217,167,${0.28 * f})`; x.fillRect(left + i * lw + 2, hitY - 60, lw - 4, 90); }
+  });
+  // beat and bar lines
+  const k0 = Math.floor((now - g.t0) / g.beat) - 1, k1 = Math.ceil((now + lead - g.t0) / g.beat);
+  for (let k = Math.max(k0, -S.beats); k <= k1; k++) {
+    const y = hitY - (g.t0 + k * g.beat - now) * sc;
+    if (y < 0 || y > hitY) continue;
+    const bar = ((k % S.beats) + S.beats) % S.beats === 0;
+    x.fillStyle = bar ? 'rgba(241,217,167,.45)' : 'rgba(169,201,204,.14)';
+    x.fillRect(left, y - (bar ? 1.5 : 0.5), lw * L, bar ? 3 : 1);
+  }
+  // hit line and lane labels
+  x.fillStyle = '#f1d9a7'; x.fillRect(left, hitY - 2.5, lw * L, 5);
+  x.textAlign = 'center';
+  g.lanes.forEach((c, i) => {
+    const cx = left + (i + 0.5) * lw;
+    x.fillStyle = LANE_COL[i % LANE_COL.length];
+    x.font = '800 24px Vazirmatn, system-ui, sans-serif'; x.fillText(c, cx, hitY + 34);
+    x.fillStyle = '#a9c9cc'; x.font = '15px Vazirmatn, system-ui, sans-serif'; x.fillText(CHORDS[c].fa, cx, hitY + 56);
+  });
+  // notes
+  const sz = Math.max(12, Math.min(24, lw * 0.18));
+  for (const n of g.notes) {
+    const dt = n.t - now;
+    if (dt > lead || dt < -0.35 || (n.res && n.res !== 'miss' && n.res !== 'wrong')) continue;
+    x.globalAlpha = n.res ? 0.3 : 1;
+    noteShape(x, n.act, left + (n.lane + 0.5) * lw, hitY - dt * sc, sz, LANE_COL[n.lane % LANE_COL.length]);
+    x.globalAlpha = 1;
+  }
+  // judgement pop
+  if (g.pop && !g.over && ac.currentTime - g.pop.at < 0.7) {
+    const a = 1 - (ac.currentTime - g.pop.at) / 0.7;
+    x.globalAlpha = a;
+    x.fillStyle = {perfect: '#3fd0c9', good: '#f1d9a7', wrong: '#ff6b57', miss: '#ff6b57'}[g.pop.res];
+    x.font = '800 32px Vazirmatn, system-ui, sans-serif';
+    x.fillText(g.pop.text, W / 2, hitY - 110 - (1 - a) * 18);
+    x.globalAlpha = 1;
+  }
+  // count-in
+  if (!g.preview && !g.over && now < g.t0) {
+    const k = Math.ceil((g.t0 - now) / g.beat);
+    x.fillStyle = '#f4efe4'; x.font = '800 72px Vazirmatn, system-ui, sans-serif'; x.fillText(k, W / 2, H * 0.4);
+    x.font = '600 18px Vazirmatn, system-ui, sans-serif'; x.fillStyle = '#a9c9cc'; x.fillText('Get ready', W / 2, H * 0.4 + 32);
+  }
+  if (g.preview) {
+    x.fillStyle = 'rgba(6,34,40,.55)'; x.fillRect(0, 0, W, H * 0.34);
+    x.fillStyle = '#f4efe4'; x.font = '800 26px Vazirmatn, system-ui, sans-serif'; x.fillText('Press Start game', W / 2, H * 0.17);
+    x.fillStyle = '#a9c9cc'; x.font = '16px Vazirmatn, system-ui, sans-serif';
+    x.fillText(`${S.gLen} bars · ${S.beats}/${S.unit} · ${S.bpm} bpm`, W / 2, H * 0.17 + 28);
+  }
+  if (g.over) {
+    const c = g.counts, tot = g.notes.length || 1, acc = Math.round((c.perfect + c.good * 0.5) / tot * 100);
+    x.fillStyle = 'rgba(6,34,40,.88)'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#f1d9a7'; x.font = '600 18px Vazirmatn, system-ui, sans-serif';
+    x.fillText(g.stopped ? 'Stopped early' : g.newBest ? 'New best score!' : 'Song complete', W / 2, H * 0.22);
+    x.fillStyle = '#f4efe4'; x.font = '800 60px Vazirmatn, system-ui, sans-serif'; x.fillText(g.score.toLocaleString(), W / 2, H * 0.22 + 66);
+    x.font = '600 19px Vazirmatn, system-ui, sans-serif';
+    const rows = [[`Perfect ${c.perfect}`, '#3fd0c9'], [`Good ${c.good}`, '#f1d9a7'], [`Wrong chord ${c.wrong}`, '#ff6b57'], [`Miss ${c.miss}`, '#ff6b57']];
+    rows.forEach(([t, col], i) => { x.fillStyle = col; x.fillText(t, W / 2, H * 0.22 + 112 + i * 28); });
+    x.fillStyle = '#a9c9cc'; x.font = '17px Vazirmatn, system-ui, sans-serif';
+    x.fillText(`Accuracy ${acc}% · Longest combo ${g.maxCombo}`, W / 2, H * 0.22 + 236);
+  }
+}
+const gameRO = new ResizeObserver(() => { if (!(game && !game.over && playing)) drawGame(); });
+gameRO.observe($('gCanvas'));
+$('gCanvas').addEventListener('pointerdown', e => {
+  if (!game || game.over || !playing) return;
+  e.preventDefault();
+  const r = e.currentTarget.getBoundingClientRect(), L = game.lanes.length, lw = Math.min(170, (r.width - 32) / L), left = (r.width - lw * L) / 2;
+  gameTap(Math.max(0, Math.min(L - 1, Math.floor((e.clientX - r.left - left) / lw))));
+});
+$('gStart').onclick = async () => {
+  if (game && !game.over && playing) { stop(); return; }
+  $('gMsg').textContent = '';
+  if (S.gInput === 'mic' && !listening) {
+    await startListen();
+    if (!listening) { $('gMsg').textContent = $('listenMsg').textContent || 'The microphone could not start. Switch to Taps to play.'; return; }
+  }
+  if (playing) stop();
+  $('gStart').blur();
+  await start(true);
+  renderGameHud();
+};
+$('gInput').onchange = e => { S.gInput = e.target.value; save(); };
+$('gLen').onchange = e => { S.gLen = +e.target.value; save(); if (!game || game.over) { game = null; drawGame(); } };
+$('gDiff').onchange = e => { S.gDiff = e.target.value; save(); if (!game || game.over) { game = null; drawGame(); } };
+$('gGuide').onclick = () => { S.gGuide = !S.gGuide; renderControls(); save(); };
+
+const boot = d => { load(d); renderAll(); drawGame(); document.fonts && document.fonts.ready.then(() => { if (!game) drawGame(); }); window.claude?.hot?.snapshot?.(() => S); };
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
 }
 </script>
