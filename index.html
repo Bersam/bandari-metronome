@@ -189,6 +189,7 @@ input[type=range]{width:100%;accent-color:var(--sea);padding:0;border:0;backgrou
 </main>
 
 <script>
+if (location.protocol === 'http:' && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) location.replace('https:' + location.href.slice(5));
 {
 const CHORDS = {
   Am: {fa: 'لا مینور', frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0], root: 1},
@@ -588,15 +589,27 @@ function renderHits(list, beat, summary) {
 
 /* live microphone */
 let mic = null, micNodes = [], an = null, hits = [], calib = null, chordTimer = null;
-function blocked() {
-  lmsg('The microphone is not allowed in this view. You can still check a recording of yourself with the file picker above. Live listening works when this page is opened directly in a browser that allows the microphone.');
+function blocked(e) {
+  const n = e && e.name;
+  let t;
+  if (!window.isSecureContext) t = 'The microphone only works on an https:// address. Open https://' + location.host + location.pathname;
+  else if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) t = 'This browser does not offer the microphone here. If you opened the link inside another app (Telegram, Instagram, WhatsApp, Claude), open it in Safari or Chrome instead.';
+  else if (n === 'NotAllowedError' || n === 'SecurityError') t = 'Microphone access was refused. In Safari tap "aA" in the address bar, then Website Settings, then Microphone: Allow. In Chrome tap the icon left of the address, then Permissions, then Microphone. Then tap Start listening again.';
+  else if (n === 'NotFoundError' || n === 'OverconstrainedError') t = 'No microphone was found on this device.';
+  else if (n === 'NotReadableError' || n === 'AbortError') t = 'The microphone is busy. Close other apps using it (calls, voice recorder) and try again.';
+  else t = 'The microphone could not start' + (n ? ' (' + n + ')' : '') + '. You can still check a recording of yourself with the file picker above.';
+  lmsg(t);
 }
 async function startListen() {
   lmsg('');
-  try { await unlock(); } catch (e) {}
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { blocked(); return; }
-  try { mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}}); }
-  catch (e) { blocked(); return; }
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { blocked(); return; }
+  // Ask for the mic first, straight from the tap, before anything else can delay it.
+  const ask = navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: false, autoGainControl: false}});
+  let unl;
+  try { unl = unlock(); } catch (e) {}
+  try { mic = await ask; }
+  catch (e) { blocked(e); return; }
+  try { await Promise.race([unl, new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
   const src = ac.createMediaStreamSource(mic), hpf = ac.createBiquadFilter(), proc = ac.createScriptProcessor(512, 1, 1), sink = ac.createGain();
   hpf.type = 'highpass'; hpf.frequency.value = 70;
   an = ac.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0;
